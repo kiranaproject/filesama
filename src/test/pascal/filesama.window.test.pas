@@ -142,7 +142,7 @@ end;
 
 procedure TFileWindowTest.TestResizeWidgetBounds();
 var
-  tb, pb, bHome, bNew, bHid, bRef, bVList, bVGrid, se, ca, fg: TFtWidget;
+  tb, pb, bHome, bNew, bHid, bRef, bVMode, se, ca, fg: TFtWidget;
 begin
   tb := FWindow.FindWidget('toolBar');
   pb := FWindow.PathBar;
@@ -150,8 +150,7 @@ begin
   bNew := FWindow.FindWidget('btnNewFolder');
   bHid := FWindow.FindWidget('btnHidden');
   bRef := FWindow.FindWidget('btnRefresh');
-  bVList := FWindow.FindWidget('btnViewList');
-  bVGrid := FWindow.FindWidget('btnViewGrid');
+  bVMode := FWindow.FindWidget('btnViewMode');
   se := FWindow.SearchEntry;
   ca := FWindow.FindWidget('contentArea');
   fg := FWindow.FileGrid;
@@ -162,8 +161,7 @@ begin
   AssertNotNull('btnNewFolder must exist', bNew);
   AssertNotNull('btnHidden must exist', bHid);
   AssertNotNull('btnRefresh must exist', bRef);
-  AssertNotNull('btnViewList must exist', bVList);
-  AssertNotNull('btnViewGrid must exist', bVGrid);
+  AssertNotNull('btnViewMode must exist', bVMode);
   AssertNotNull('searchEntry must exist', se);
   AssertNotNull('contentArea must exist', ca);
   AssertNotNull('fileGrid must exist', fg);
@@ -201,22 +199,19 @@ begin
 
   AssertEquals('pathBar X at 800x500', 336, pb.X);
   AssertEquals('pathBar Y at 800x500', 34, pb.Y);
-  AssertEquals('pathBar Width at 800x500', 128, pb.Width);
+  AssertEquals('pathBar Width at 800x500', 160, pb.Width);
 
-  AssertEquals('btnNewFolder X at 800x500', 470, bNew.X);
+  AssertEquals('btnNewFolder X at 800x500', 502, bNew.X);
   AssertEquals('btnNewFolder Y at 800x500', 34, bNew.Y);
 
-  AssertEquals('btnHidden X at 800x500', 504, bHid.X);
+  AssertEquals('btnHidden X at 800x500', 536, bHid.X);
   AssertEquals('btnHidden Y at 800x500', 34, bHid.Y);
 
-  AssertEquals('btnRefresh X at 800x500', 538, bRef.X);
+  AssertEquals('btnRefresh X at 800x500', 570, bRef.X);
   AssertEquals('btnRefresh Y at 800x500', 34, bRef.Y);
 
-  AssertEquals('btnViewList X at 800x500', 574, bVList.X);
-  AssertEquals('btnViewList Y at 800x500', 34, bVList.Y);
-
-  AssertEquals('btnViewGrid X at 800x500', 606, bVGrid.X);
-  AssertEquals('btnViewGrid Y at 800x500', 34, bVGrid.Y);
+  AssertEquals('btnViewMode X at 800x500', 606, bVMode.X);
+  AssertEquals('btnViewMode Y at 800x500', 34, bVMode.Y);
 
   AssertEquals('searchEntry X at 800x500', 642, se.X);
   AssertEquals('searchEntry Y at 800x500', 34, se.Y);
@@ -239,10 +234,9 @@ begin
 
   AssertEquals('pathBar X at 1180x720', 336, pb.X);
   AssertEquals('pathBar Y at 1180x720', 34, pb.Y);
-  AssertEquals('pathBar Width at 1180x720', 508, pb.Width);
+  AssertEquals('pathBar Width at 1180x720', 540, pb.Width);
 
-  AssertEquals('btnViewList X at 1180x720', 954, bVList.X);
-  AssertEquals('btnViewGrid X at 1180x720', 986, bVGrid.X);
+  AssertEquals('btnViewMode X at 1180x720', 986, bVMode.X);
 
   AssertEquals('searchEntry X at 1180x720', 1022, se.X);
   AssertEquals('searchEntry Y at 1180x720', 34, se.Y);
@@ -261,18 +255,27 @@ begin
   AssertTrue('FileTable should be visible in list mode', FWindow.FileTable.Visible);
   AssertFalse('FileGrid should be hidden in list mode', FWindow.FileGrid.Visible);
   AssertEquals('FileGrid item count should equal Model count', FWindow.Model.Count, FWindow.FileGrid.ItemCount);
+  AssertEquals('BtnViewMode hint in list mode', 'Grid View', FWindow.BtnViewMode.Hint);
 
-  // Switch to Grid mode
-  FWindow.ViewMode := fsvmGrid;
+  // Toggle to Grid mode via ActionToggleViewMode
+  FWindow.ActionToggleViewMode(nil);
   AssertEquals('View mode should now be Grid', Ord(fsvmGrid), Ord(FWindow.ViewMode));
   AssertFalse('FileTable should be hidden in grid mode', FWindow.FileTable.Visible);
   AssertTrue('FileGrid should be visible in grid mode', FWindow.FileGrid.Visible);
+  AssertEquals('BtnViewMode hint in grid mode', 'List View', FWindow.BtnViewMode.Hint);
 
-  // Switch back to List mode
-  FWindow.ViewMode := fsvmList;
+  // Toggle back to List mode via ActionToggleViewMode
+  FWindow.ActionToggleViewMode(nil);
   AssertEquals('View mode should now be List', Ord(fsvmList), Ord(FWindow.ViewMode));
   AssertTrue('FileTable should be visible in list mode', FWindow.FileTable.Visible);
   AssertFalse('FileGrid should be hidden in list mode', FWindow.FileGrid.Visible);
+  AssertEquals('BtnViewMode hint in list mode', 'Grid View', FWindow.BtnViewMode.Hint);
+
+  // Programmatic ViewMode property setter
+  FWindow.ViewMode := fsvmGrid;
+  AssertEquals('BtnViewMode hint when ViewMode set to Grid', 'List View', FWindow.BtnViewMode.Hint);
+  FWindow.ViewMode := fsvmList;
+  AssertEquals('BtnViewMode hint when ViewMode set to List', 'Grid View', FWindow.BtnViewMode.Hint);
 end;
 
 initialization

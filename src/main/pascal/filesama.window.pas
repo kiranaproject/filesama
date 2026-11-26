@@ -41,8 +41,7 @@ type
     FBtnRefresh    : TFtButton;
     FBtnNewFolder  : TFtButton;
     FBtnHidden     : TFtButton;
-    FBtnViewList   : TFtButton;
-    FBtnViewGrid   : TFtButton;
+    FBtnViewMode   : TFtButton;
     FContextMenu   : TFtPopupMenu;
 
     { File icon bitmaps (16px for table, 48px for grid) }
@@ -132,13 +131,16 @@ type
     procedure ActionRefresh(Sender: TFtButton);
     procedure ActionNewFolder(Sender: TFtButton);
     procedure ActionToggleHidden(Sender: TFtButton; AToggled: Boolean);
+    procedure ActionToggleViewMode(Sender: TFtButton);
     procedure ActionViewList(Sender: TFtButton);
     procedure ActionViewGrid(Sender: TFtButton);
+    procedure UpdateViewModeButton();
     procedure HandleSearchChange(Sender: TFtWidget; const AText: string);
 
     property Model: TDirectoryModel read FModel;
     property CurrentPath: string read GetCurrentPath;
     property ViewMode: TFileSamaViewMode read FViewMode write SetViewMode;
+    property BtnViewMode: TFtButton read FBtnViewMode;
     property PathBar: TFtPathBar read FPathBar;
     property FileTable: TFtTable read FFileTable;
     property FileGrid: TFtIconView read FFileGrid;
@@ -544,20 +546,12 @@ begin
     FBtnHidden.OnToggle := @ActionToggleHidden;
   end;
 
-  w := FindWidget('btnViewList');
+  w := FindWidget('btnViewMode');
   if w is TFtButton then
   begin
-    FBtnViewList := TFtButton(w);
-    FBtnViewList.OnClick := @ActionViewList;
-    FBtnViewList.Toggled := (FViewMode = fsvmList);
-  end;
-
-  w := FindWidget('btnViewGrid');
-  if w is TFtButton then
-  begin
-    FBtnViewGrid := TFtButton(w);
-    FBtnViewGrid.OnClick := @ActionViewGrid;
-    FBtnViewGrid.Toggled := (FViewMode = fsvmGrid);
+    FBtnViewMode := TFtButton(w);
+    FBtnViewMode.OnClick := @ActionToggleViewMode;
+    UpdateViewModeButton();
   end;
 
   w := FindWidget('fileContextMenu');
@@ -845,10 +839,7 @@ var
   selIdx: Integer;
 begin
   FViewMode := AMode;
-  if FBtnViewList <> nil then
-    FBtnViewList.Toggled := (FViewMode = fsvmList);
-  if FBtnViewGrid <> nil then
-    FBtnViewGrid.Toggled := (FViewMode = fsvmGrid);
+  UpdateViewModeButton();
 
   if (FFileTable <> nil) and (FFileGrid <> nil) then
   begin
@@ -1019,6 +1010,35 @@ begin
   if mi <> nil then
     mi.Checked := AToggled;
   NavigateTo(FModel.CurrentPath, False);
+end;
+
+procedure TFileSamaWindow.UpdateViewModeButton();
+var
+  iconName, tipText: string;
+begin
+  if FBtnViewMode = nil then Exit;
+
+  if FViewMode = fsvmList then
+  begin
+    iconName := 'view-grid';
+    tipText := 'Grid View';
+  end
+  else
+  begin
+    iconName := 'view-list';
+    tipText := 'List View';
+  end;
+
+  FBtnViewMode.SetIconSVG(FtApp().GetIconSvg(iconName, FtApp().DarkMode));
+  FBtnViewMode.Hint := tipText;
+end;
+
+procedure TFileSamaWindow.ActionToggleViewMode(Sender: TFtButton);
+begin
+  if FViewMode = fsvmList then
+    SetViewMode(fsvmGrid)
+  else
+    SetViewMode(fsvmList);
 end;
 
 procedure TFileSamaWindow.ActionViewList(Sender: TFtButton);

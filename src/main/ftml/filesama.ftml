@@ -221,7 +221,7 @@ Container {
 
       Button {
         id: btnRefresh;
-        anchors.right: btnViewList.left;
+        anchors.right: btnViewMode.left;
         anchors.rightMargin: 6;
         y: 2;
         width: 30; height: 30;
@@ -230,26 +230,13 @@ Container {
       }
 
       Button {
-        id: btnViewList;
-        anchors.right: btnViewGrid.left;
-        anchors.rightMargin: 2;
-        y: 2;
-        width: 30; height: 30;
-        icon: "view-list";
-        tooltip: "List View";
-        isToggle: true;
-        checked: true;
-      }
-
-      Button {
-        id: btnViewGrid;
+        id: btnViewMode;
         anchors.right: searchEntry.left;
         anchors.rightMargin: 6;
         y: 2;
         width: 30; height: 30;
         icon: "view-grid";
         tooltip: "Grid View";
-        isToggle: true;
       }
 
       Entry {
