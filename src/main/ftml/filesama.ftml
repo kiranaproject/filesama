@@ -339,10 +339,12 @@ Container {
       anchors.right: parent.right;
       anchors.verticalCenter: parent.verticalCenter;
       anchors.rightMargin: 10;
+      width: 180;
       height: 20;
       text: "";
       font: "Sans 9";
       color: "#6c7086";
+      align: "right";
     }
   }
 

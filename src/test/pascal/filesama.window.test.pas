@@ -185,6 +185,13 @@ begin
   AssertEquals('contentArea Width at 800x500', 610, ca.Width);
   AssertEquals('contentArea Height at 800x500', 446, ca.Height);
 
+  AssertEquals('statusBar X at 800x500', 0, FWindow.FindWidget('statusBar').X);
+  AssertEquals('statusBar Width at 800x500', 800, FWindow.FindWidget('statusBar').Width);
+  AssertEquals('statusRight X at 800x500 follows right anchor', 610, FWindow.StatusRight.X);
+  AssertEquals('statusRight Width at 800x500', 180, FWindow.StatusRight.Width);
+  AssertEquals('statusText X at 800x500', 10, FWindow.StatusText.X);
+  AssertEquals('statusText Width at 800x500 bounded by statusRight', 590, FWindow.StatusText.Width);
+
   AssertEquals('toolBar X at 800x500', 198, tb.X);
   AssertEquals('toolBar Y at 800x500', 32, tb.Y);
   AssertEquals('toolBar Width at 800x500', 594, tb.Width);
@@ -240,6 +247,12 @@ begin
   AssertEquals('searchEntry X at 1180x720', 1022, se.X);
   AssertEquals('searchEntry Y at 1180x720', 34, se.Y);
   AssertEquals('searchEntry right edge flush with toolBar', tb.X + tb.Width, se.X + se.Width);
+
+  AssertEquals('statusBar Width at 1180x720', 1180, FWindow.FindWidget('statusBar').Width);
+  AssertEquals('statusRight X at 1180x720 follows right anchor', 990, FWindow.StatusRight.X);
+  AssertEquals('statusRight Width at 1180x720', 180, FWindow.StatusRight.Width);
+  AssertEquals('statusText X at 1180x720', 10, FWindow.StatusText.X);
+  AssertEquals('statusText Width at 1180x720 bounded by statusRight', 970, FWindow.StatusText.Width);
 end;
 
 procedure TFileWindowTest.TestViewModeSwitching();
