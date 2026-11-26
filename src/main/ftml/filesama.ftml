@@ -200,33 +200,12 @@ Container {
 
       Button {
         id: btnNewFolder;
-        anchors.right: btnHidden.left;
-        anchors.rightMargin: 4;
-        y: 2;
-        width: 30; height: 30;
-        icon: "new-folder";
-        tooltip: "New Folder (Ctrl+Shift+N)";
-      }
-
-      Button {
-        id: btnHidden;
-        anchors.right: btnRefresh.left;
-        anchors.rightMargin: 4;
-        y: 2;
-        width: 30; height: 30;
-        icon: "hidden";
-        tooltip: "Show Hidden Files (Ctrl+H)";
-        isToggle: true;
-      }
-
-      Button {
-        id: btnRefresh;
         anchors.right: btnViewMode.left;
         anchors.rightMargin: 6;
         y: 2;
         width: 30; height: 30;
-        icon: "refresh";
-        tooltip: "Refresh (F5)";
+        icon: "new-folder";
+        tooltip: "New Folder (Ctrl+Shift+N)";
       }
 
       Button {

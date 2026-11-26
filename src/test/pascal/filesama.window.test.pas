@@ -142,14 +142,12 @@ end;
 
 procedure TFileWindowTest.TestResizeWidgetBounds();
 var
-  tb, pb, bHome, bNew, bHid, bRef, bVMode, se, ca, fg: TFtWidget;
+  tb, pb, bHome, bNew, bVMode, se, ca, fg: TFtWidget;
 begin
   tb := FWindow.FindWidget('toolBar');
   pb := FWindow.PathBar;
   bHome := FWindow.FindWidget('btnHome');
   bNew := FWindow.FindWidget('btnNewFolder');
-  bHid := FWindow.FindWidget('btnHidden');
-  bRef := FWindow.FindWidget('btnRefresh');
   bVMode := FWindow.FindWidget('btnViewMode');
   se := FWindow.SearchEntry;
   ca := FWindow.FindWidget('contentArea');
@@ -159,8 +157,10 @@ begin
   AssertNotNull('pathBar must exist', pb);
   AssertNotNull('btnHome must exist', bHome);
   AssertNotNull('btnNewFolder must exist', bNew);
-  AssertNotNull('btnHidden must exist', bHid);
-  AssertNotNull('btnRefresh must exist', bRef);
+  AssertNull('btnHidden must not exist in toolbar', FWindow.FindWidget('btnHidden'));
+  AssertNull('btnRefresh must not exist in toolbar', FWindow.FindWidget('btnRefresh'));
+  AssertNotNull('refreshItem menu item must exist', FWindow.FindMenuItem('refreshItem'));
+  AssertNotNull('showHiddenItem menu item must exist', FWindow.FindMenuItem('showHiddenItem'));
   AssertNotNull('btnViewMode must exist', bVMode);
   AssertNotNull('searchEntry must exist', se);
   AssertNotNull('contentArea must exist', ca);
@@ -199,16 +199,10 @@ begin
 
   AssertEquals('pathBar X at 800x500', 336, pb.X);
   AssertEquals('pathBar Y at 800x500', 34, pb.Y);
-  AssertEquals('pathBar Width at 800x500', 160, pb.Width);
+  AssertEquals('pathBar Width at 800x500', 228, pb.Width);
 
-  AssertEquals('btnNewFolder X at 800x500', 502, bNew.X);
+  AssertEquals('btnNewFolder X at 800x500', 570, bNew.X);
   AssertEquals('btnNewFolder Y at 800x500', 34, bNew.Y);
-
-  AssertEquals('btnHidden X at 800x500', 536, bHid.X);
-  AssertEquals('btnHidden Y at 800x500', 34, bHid.Y);
-
-  AssertEquals('btnRefresh X at 800x500', 570, bRef.X);
-  AssertEquals('btnRefresh Y at 800x500', 34, bRef.Y);
 
   AssertEquals('btnViewMode X at 800x500', 606, bVMode.X);
   AssertEquals('btnViewMode Y at 800x500', 34, bVMode.Y);
@@ -234,7 +228,7 @@ begin
 
   AssertEquals('pathBar X at 1180x720', 336, pb.X);
   AssertEquals('pathBar Y at 1180x720', 34, pb.Y);
-  AssertEquals('pathBar Width at 1180x720', 540, pb.Width);
+  AssertEquals('pathBar Width at 1180x720', 608, pb.Width);
 
   AssertEquals('btnViewMode X at 1180x720', 986, bVMode.X);
 

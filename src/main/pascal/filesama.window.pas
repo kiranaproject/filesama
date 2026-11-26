@@ -38,9 +38,7 @@ type
     FBtnForward    : TFtButton;
     FBtnUp         : TFtButton;
     FBtnHome       : TFtButton;
-    FBtnRefresh    : TFtButton;
     FBtnNewFolder  : TFtButton;
-    FBtnHidden     : TFtButton;
     FBtnViewMode   : TFtButton;
     FContextMenu   : TFtPopupMenu;
 
@@ -533,18 +531,8 @@ begin
   w := FindWidget('btnHome');
   if w is TFtButton then FBtnHome := TFtButton(w);
 
-  w := FindWidget('btnRefresh');
-  if w is TFtButton then FBtnRefresh := TFtButton(w);
-
   w := FindWidget('btnNewFolder');
   if w is TFtButton then FBtnNewFolder := TFtButton(w);
-
-  w := FindWidget('btnHidden');
-  if w is TFtButton then
-  begin
-    FBtnHidden := TFtButton(w);
-    FBtnHidden.OnToggle := @ActionToggleHidden;
-  end;
 
   w := FindWidget('btnViewMode');
   if w is TFtButton then
@@ -572,7 +560,6 @@ begin
   if FBtnForward <> nil then FBtnForward.OnClick := @ActionForward;
   if FBtnUp <> nil then FBtnUp.OnClick := @ActionUp;
   if FBtnHome <> nil then FBtnHome.OnClick := @ActionHome;
-  if FBtnRefresh <> nil then FBtnRefresh.OnClick := @ActionRefresh;
   if FBtnNewFolder <> nil then FBtnNewFolder.OnClick := @ActionNewFolder;
 
   // Wire up widget signals
@@ -1538,8 +1525,6 @@ begin
   FModel.ShowHidden := not FModel.ShowHidden;
   if Sender <> nil then
     Sender.Checked := FModel.ShowHidden;
-  if FBtnHidden <> nil then
-    FBtnHidden.Toggled := FModel.ShowHidden;
   NavigateTo(FModel.CurrentPath, False);
 end;
 
