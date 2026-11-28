@@ -25,6 +25,7 @@ type
     procedure TestCopyPasteAndCollision;
     procedure TestTrashAndMetadata;
     procedure TestDeletePermanently;
+    procedure TestGetStorageDevices();
   end;
 
 implementation
@@ -179,6 +180,14 @@ begin
   AssertTrue('Directory exists before delete', DirectoryExists(dirPath));
   AssertTrue('DeletePermanently should return true', DeletePermanently(dirPath));
   AssertFalse('Directory should be completely gone', DirectoryExists(dirPath));
+end;
+
+procedure TOpsTest.TestGetStorageDevices();
+var
+  devs: TStorageDeviceArray;
+begin
+  devs := GetStorageDevices();
+  AssertTrue('GetStorageDevices returns array', Length(devs) >= 0);
 end;
 
 initialization

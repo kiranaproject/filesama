@@ -11,7 +11,7 @@ uses
   Classes, SysUtils, fpcunit, testregistry,
   ftpas, ftpas.api, ftpas.types, ftpas.app, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.menus, ftpas.views,
-  FileSama.Model, FileSama.Window;
+  FileSama.Model, FileSama.Ops, FileSama.Window;
 
 type
   TFileWindowTest = class(TTestCase)
@@ -28,6 +28,11 @@ type
     procedure TestSearchFilter();
     procedure TestResizeWidgetBounds();
     procedure TestViewModeSwitching();
+    procedure TestPlacesTreeHierarchy();
+    procedure TestColumnSortingIndicators();
+    procedure TestMultiSelectAndSelectionShortcuts();
+    procedure TestMultiItemOperations();
+    procedure TestAsyncPasteOperations();
   end;
 
 implementation
@@ -256,6 +261,7 @@ begin
   AssertEquals('View mode should now be Grid', Ord(fsvmGrid), Ord(FWindow.ViewMode));
   AssertFalse('FileTable should be hidden in grid mode', FWindow.FileTable.Visible);
   AssertTrue('FileGrid should be visible in grid mode', FWindow.FileGrid.Visible);
+  AssertEquals('FileGrid ScrollBarMode should be VerticalOnly', Ord(ftsbmVerticalOnly), Ord(FWindow.FileGrid.ScrollBarMode));
   AssertEquals('BtnViewMode hint in grid mode', 'List View', FWindow.BtnViewMode.Hint);
 
   // Toggle back to List mode via ActionToggleViewMode
@@ -268,8 +274,209 @@ begin
   // Programmatic ViewMode property setter
   FWindow.ViewMode := fsvmGrid;
   AssertEquals('BtnViewMode hint when ViewMode set to Grid', 'List View', FWindow.BtnViewMode.Hint);
+  if FWindow.FileGrid.ItemCount > 0 then
+    AssertEquals('FileGrid item subtext must be empty', '', FWindow.FileGrid.Subtexts[0]);
+
+  // Select item in grid mode updates status bar
+  if FWindow.FileGrid.ItemCount > 0 then
+  begin
+    FWindow.FileGrid.SelectedIndex := 0;
+    FWindow.HandleGridSelect(FWindow.FileGrid, 0);
+    AssertTrue('StatusText indicates item selected', Pos('selected', FWindow.StatusText.Text) > 0);
+
+    // Clear selection restores directory items summary
+    FWindow.FileGrid.ClearSelection();
+    FWindow.HandleGridSelect(FWindow.FileGrid, -1);
+    AssertTrue('StatusText restored to folder summary', Pos('items (', FWindow.StatusText.Text) > 0);
+  end;
+
   FWindow.ViewMode := fsvmList;
   AssertEquals('BtnViewMode hint when ViewMode set to List', 'Grid View', FWindow.BtnViewMode.Hint);
+end;
+
+procedure TFileWindowTest.TestPlacesTreeHierarchy();
+var
+  tree: TFtTreeView;
+  rootNode, compNode, devNode, homeNode, rootPlaceNode: TFtTreeNode;
+  i: Integer;
+begin
+  tree := FWindow.PlacesTree;
+  AssertNotNull('PlacesTree must be non-nil', tree);
+  rootNode := tree.Root;
+  AssertNotNull('PlacesTree.Root must be non-nil', rootNode);
+  AssertTrue('Root must have at least 2 top-level sections', rootNode.ChildCount >= 2);
+
+  compNode := rootNode.Children[0];
+  AssertNotNull('Computer node must exist', compNode);
+  AssertEquals('First section text must be Computer', 'Computer', compNode.Text);
+  AssertTrue('Computer must be a section header', compNode.IsHeader);
+  AssertTrue('Computer must have children', compNode.ChildCount > 0);
+
+  homeNode := nil;
+  rootPlaceNode := nil;
+  for i := 0 to compNode.ChildCount - 1 do
+  begin
+    if compNode.Children[i].Text = 'Home' then
+      homeNode := compNode.Children[i]
+    else if compNode.Children[i].Text = 'Root' then
+      rootPlaceNode := compNode.Children[i];
+  end;
+  AssertNotNull('Home node must be found under Computer', homeNode);
+  AssertNotNull('Root node must be found under Computer', rootPlaceNode);
+
+  devNode := rootNode.Children[1];
+  AssertNotNull('Devices node must exist', devNode);
+  AssertEquals('Second section text must be Devices', 'Devices', devNode.Text);
+  AssertTrue('Devices must be a section header', devNode.IsHeader);
+
+  if devNode.ChildCount > 0 then
+  begin
+    for i := 0 to devNode.ChildCount - 1 do
+      AssertNotNull('Device child node must have Data assigned', devNode.Children[i].Data);
+  end;
+
+  // Selecting a section header should be ignored
+  FWindow.NavigateTo(FTestDir, True);
+  FWindow.HandleTreeSelect(tree, compNode);
+  AssertEquals('Clicking header must not navigate away', FTestDir, FWindow.CurrentPath);
+
+  // Selecting Root child node navigates to /
+  FWindow.HandleTreeSelect(tree, rootPlaceNode);
+  AssertEquals('Clicking Root navigates to /', '/', FWindow.CurrentPath);
+
+  // Selecting Home child node navigates to Home
+  FWindow.HandleTreeSelect(tree, homeNode);
+  AssertEquals('Clicking Home navigates to HomeDir', GetHomeDir(), FWindow.CurrentPath);
+end;
+
+procedure TFileWindowTest.TestColumnSortingIndicators();
+var
+  table: TFtTable;
+begin
+  table := FWindow.FileTable;
+  AssertNotNull('FileTable must not be nil', table);
+
+  // Initial state: Column 0 (Name) should have ascending indicator, others none
+  AssertEquals('Column 0 initial sort order should be ascending', Ord(ftsoAscending), Ord(table.ColumnSortOrders[0]));
+  AssertEquals('Column 1 initial sort order should be none', Ord(ftsoNone), Ord(table.ColumnSortOrders[1]));
+  AssertEquals('Column 2 initial sort order should be none', Ord(ftsoNone), Ord(table.ColumnSortOrders[2]));
+  AssertEquals('Column 3 initial sort order should be none', Ord(ftsoNone), Ord(table.ColumnSortOrders[3]));
+
+  // Click column 0 -> toggles to descending
+  FWindow.HandleColumnClick(table, 0);
+  AssertEquals('Column 0 sort order after click should be descending', Ord(ftsoDescending), Ord(table.ColumnSortOrders[0]));
+  AssertEquals('Column 1 sort order should be none', Ord(ftsoNone), Ord(table.ColumnSortOrders[1]));
+
+  // Click column 1 (Size) -> switches sort column to 1, ascending
+  FWindow.HandleColumnClick(table, 1);
+  AssertEquals('Column 0 sort order should be reset to none', Ord(ftsoNone), Ord(table.ColumnSortOrders[0]));
+  AssertEquals('Column 1 sort order should be ascending', Ord(ftsoAscending), Ord(table.ColumnSortOrders[1]));
+  AssertEquals('Column 2 sort order should be none', Ord(ftsoNone), Ord(table.ColumnSortOrders[2]));
+
+  // Click column 1 again -> toggles column 1 to descending
+  FWindow.HandleColumnClick(table, 1);
+  AssertEquals('Column 1 sort order should be descending', Ord(ftsoDescending), Ord(table.ColumnSortOrders[1]));
+
+  // Click column 2 (Modified) -> switches sort column to 2, ascending
+  FWindow.HandleColumnClick(table, 2);
+  AssertEquals('Column 1 sort order should be reset to none', Ord(ftsoNone), Ord(table.ColumnSortOrders[1]));
+  AssertEquals('Column 2 sort order should be ascending', Ord(ftsoAscending), Ord(table.ColumnSortOrders[2]));
+
+  // Click column 3 (Type) -> switches sort column to 3, ascending
+  FWindow.HandleColumnClick(table, 3);
+  AssertEquals('Column 2 sort order should be reset to none', Ord(ftsoNone), Ord(table.ColumnSortOrders[2]));
+  AssertEquals('Column 3 sort order should be ascending', Ord(ftsoAscending), Ord(table.ColumnSortOrders[3]));
+end;
+
+procedure TFileWindowTest.TestMultiSelectAndSelectionShortcuts();
+var
+  table: TFtTable;
+  grid: TFtIconView;
+  items: TFileItemArray;
+begin
+  table := FWindow.FileTable;
+  AssertNotNull('FileTable must not be nil', table);
+  AssertTrue('Table MultiSelect must be enabled', table.MultiSelect);
+  AssertTrue('Grid MultiSelect must be enabled', FWindow.FileGrid.MultiSelect);
+
+  // Ctrl+A / SelectAll selects all rows
+  FWindow.MenuSelectAll(nil);
+  AssertEquals('All rows in table should be selected', 3, table.SelectedRowCount);
+  AssertTrue('GetSelectedItems returns True', FWindow.GetSelectedItems(items));
+  AssertEquals('3 items retrieved from multi-selection', 3, Length(items));
+
+  // Clear selection
+  table.ClearSelection();
+  AssertEquals('Selection cleared', 0, table.SelectedRowCount);
+
+  // Set row selection on individual items
+  table.SetRowSelected(0, True);
+  table.SetRowSelected(2, True);
+  AssertEquals('Two rows selected', 2, table.SelectedRowCount);
+  AssertTrue('Row 0 selected', table.IsRowSelected(0));
+  AssertTrue('Row 2 selected', table.IsRowSelected(2));
+  AssertTrue('GetSelectedItems returns True for 2 items', FWindow.GetSelectedItems(items));
+  AssertEquals('2 items retrieved from multi-selection', 2, Length(items));
+
+  // Multi-select in Grid view mode
+  FWindow.ViewMode := fsvmGrid;
+  grid := FWindow.FileGrid;
+  AssertNotNull('FileGrid must not be nil', grid);
+  AssertTrue('Grid MultiSelect must be enabled', grid.MultiSelect);
+
+  FWindow.MenuSelectAll(nil);
+  AssertEquals('All items in grid should be selected', 3, grid.SelectedCount);
+  AssertTrue('GetSelectedItems returns True in grid mode', FWindow.GetSelectedItems(items));
+  AssertEquals('3 items retrieved from grid multi-selection', 3, Length(items));
+
+  grid.ClearSelection();
+  AssertEquals('Grid selection cleared', 0, grid.SelectedCount);
+  grid.SetItemSelected(1, True);
+  AssertTrue('Grid item 1 selected', grid.IsItemSelected(1));
+  AssertEquals('Grid selected count is 1', 1, grid.SelectedCount);
+  AssertTrue('GetSelectedItems returns True for 1 grid item', FWindow.GetSelectedItems(items));
+  AssertEquals('1 item retrieved from grid selection', 1, Length(items));
+end;
+
+procedure TFileWindowTest.TestMultiItemOperations();
+var
+  table: TFtTable;
+begin
+  FWindow.ViewMode := fsvmList;
+  table := FWindow.FileTable;
+  AssertNotNull('FileTable must not be nil', table);
+  table.ClearSelection();
+
+  // Select 2 items
+  table.SetRowSelected(0, True);
+  table.SetRowSelected(1, True);
+  AssertEquals('2 rows selected', 2, table.SelectedRowCount);
+
+  // Copy 2 items
+  FWindow.MenuCopy(nil);
+  AssertEquals('Status text should indicate 2 items copied',
+    'Copied 2 items to clipboard', FWindow.StatusText.Text);
+
+  // Cut 2 items
+  FWindow.MenuCut(nil);
+  AssertEquals('Status text should indicate 2 items cut',
+    'Cut 2 items to clipboard', FWindow.StatusText.Text);
+end;
+
+procedure TFileWindowTest.TestAsyncPasteOperations();
+var
+  srcFile: string;
+begin
+  srcFile := FTestDir + '/document.txt';
+  SetFileClipboard([srcFile], False);
+
+  FWindow.MenuPaste(nil);
+  // Status text should indicate background paste operation or fallback paste
+  AssertTrue('Status text indicates paste operation',
+    (Pos('Pasting items in background', FWindow.StatusText.Text) > 0) or
+    (Pos('Processing', FWindow.StatusText.Text) > 0) or
+    (Pos('Operation completed', FWindow.StatusText.Text) > 0) or
+    (Pos('Pasted', FWindow.StatusText.Text) > 0));
 end;
 
 initialization

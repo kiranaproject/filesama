@@ -23,13 +23,18 @@ find_ftml_embed() {
 }
 
 ensure_ftml() {
-  if [ ! -f src/main/pascal/filesama.res ] || [ src/main/ftml/filesama.ftml -nt src/main/pascal/filesama.res ]; then
+  if [ ! -f src/main/pascal/filesama.res ] || \
+     [ src/main/ftml/filesama.ftml -nt src/main/pascal/filesama.res ] || \
+     [ src/main/ftml/filesama.properties.ftml -nt src/main/pascal/filesama.res ] || \
+     [ src/main/ftml/filesama.operations.ftml -nt src/main/pascal/filesama.res ]; then
     echo "==> Regenerating FTML resource (.res) using ftpas ftml_embed..."
     local FTML_EMBED
     FTML_EMBED="$(find_ftml_embed)"
     "${FTML_EMBED}" \
       --res src/main/pascal/filesama.res \
-      src/main/ftml/filesama.ftml
+      src/main/ftml/filesama.ftml \
+      src/main/ftml/filesama.properties.ftml \
+      src/main/ftml/filesama.operations.ftml
     touch src/main/pascal/filesama.window.pas
     rm -rf target/units target/test-units
   fi
@@ -71,7 +76,9 @@ case "${TARGET}" in
     FTML_EMBED="$(find_ftml_embed)"
     "${FTML_EMBED}" \
       --res src/main/pascal/filesama.res \
-      src/main/ftml/filesama.ftml
+      src/main/ftml/filesama.ftml \
+      src/main/ftml/filesama.properties.ftml \
+      src/main/ftml/filesama.operations.ftml
     ;;
   run)
     ensure_ftml

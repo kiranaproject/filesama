@@ -11,10 +11,11 @@ uses
   Classes, SysUtils,
   ftpas, ftpas.types, ftpas.api, ftpas.app, ftpas.canvas, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.menus, ftpas.views, ftpas.dialogs, ftpas.ftml,
-  FileSama.Model, FileSama.Ops;
+  FileSama.Model, FileSama.Ops, FileSama.Ops.Ipc, FileSama.Properties;
 
 type
   TFileSamaViewMode = (fsvmList, fsvmGrid);
+  TFileItemArray = array of TFileItem;
 
   TFileSamaWindow = class(TFtFTMLForm)
   private
@@ -25,6 +26,7 @@ type
     FNavigating    : Boolean;
     FViewMode      : TFileSamaViewMode;
     FFilteredIndices: array of Integer;
+    FOpsClient     : TFileOpsIpcClient;
 
     // Controls resolved from FTML
     FPathBar       : TFtPathBar;
@@ -79,28 +81,16 @@ type
     procedure UpdateNavigationState();
     procedure RefreshTable();
     procedure UpdateStatusBar();
+    procedure PollOpsMessages();
 
     // Event handlers
     procedure HandlePathNavigate(Sender: TFtPathBar; const Path: string);
-    procedure HandleTreeSelect(Sender: TFtTreeView; Node: TFtTreeNode);
-    procedure HandleTableSelectRow(Sender: TFtTable; RowIndex: Integer);
-    procedure HandleTableRowDoubleClick(Sender: TFtTable; RowIndex: Integer);
-    procedure HandleColumnClick(Sender: TFtTable; ColumnIndex: Integer);
-    procedure HandleGridSelect(Sender: TFtIconView; ItemIndex: Integer);
-    procedure HandleGridActivate(Sender: TFtIconView; ItemIndex: Integer);
-    procedure HandleWindowKey(Sender: TFtWindow; AKey: LongWord; AIsDown: Boolean);
 
     // Menu actions
     procedure MenuNewFolder(Sender: TFtMenuItem);
     procedure MenuProperties(Sender: TFtMenuItem);
     procedure MenuQuit(Sender: TFtMenuItem);
-    procedure MenuCut(Sender: TFtMenuItem);
-    procedure MenuCopy(Sender: TFtMenuItem);
-    procedure MenuPaste(Sender: TFtMenuItem);
     procedure MenuRename(Sender: TFtMenuItem);
-    procedure MenuDelete(Sender: TFtMenuItem);
-    procedure MenuDeletePermanent(Sender: TFtMenuItem);
-    procedure MenuSelectAll(Sender: TFtMenuItem);
     procedure MenuSearch(Sender: TFtMenuItem);
     procedure MenuSearchRecursive(Sender: TFtMenuItem);
     procedure MenuToggleHidden(Sender: TFtMenuItem);
@@ -122,6 +112,11 @@ type
     procedure NavigateTo(const APath: string; AAddToHistory: Boolean = True);
 
     // Actions and Event Handlers
+    procedure HandleTableSelectRow(Sender: TFtTable; RowIndex: Integer);
+    procedure HandleTableRowDoubleClick(Sender: TFtTable; RowIndex: Integer);
+    procedure HandleGridSelect(Sender: TFtIconView; ItemIndex: Integer);
+    procedure HandleGridActivate(Sender: TFtIconView; ItemIndex: Integer);
+    procedure HandleWindowKey(Sender: TFtWindow; AKey: LongWord; AIsDown: Boolean);
     procedure ActionBack(Sender: TFtButton);
     procedure ActionForward(Sender: TFtButton);
     procedure ActionUp(Sender: TFtButton);
@@ -134,6 +129,16 @@ type
     procedure ActionViewGrid(Sender: TFtButton);
     procedure UpdateViewModeButton();
     procedure HandleSearchChange(Sender: TFtWidget; const AText: string);
+    procedure HandleTreeSelect(Sender: TFtTreeView; Node: TFtTreeNode);
+    procedure HandleColumnClick(Sender: TFtTable; ColumnIndex: Integer);
+    procedure UpdateTableSortIndicators();
+    function  GetSelectedItems(out AItems: TFileItemArray): Boolean;
+    procedure MenuSelectAll(Sender: TFtMenuItem);
+    procedure MenuCopy(Sender: TFtMenuItem);
+    procedure MenuCut(Sender: TFtMenuItem);
+    procedure MenuPaste(Sender: TFtMenuItem);
+    procedure MenuDelete(Sender: TFtMenuItem);
+    procedure MenuDeletePermanent(Sender: TFtMenuItem);
 
     property Model: TDirectoryModel read FModel;
     property CurrentPath: string read GetCurrentPath;
@@ -154,6 +159,12 @@ implementation
 
 {$R filesama.res}
 
+procedure WindowOpsTimerCallback(UserData: Pointer); cdecl;
+begin
+  if UserData <> nil then
+    TFileSamaWindow(UserData).PollOpsMessages();
+end;
+
 // -----------------------------------------------------------------------------
 // TFileSamaWindow Implementation
 // -----------------------------------------------------------------------------
@@ -170,6 +181,11 @@ begin
   FFilterQuery := '';
   FSearchRecursive := False;
   FNavigating := False;
+
+  FOpsClient := TFileOpsIpcClient.Create();
+  FOpsClient.Connect();
+  if Assigned(ft_set_timer) then
+    ft_set_timer(250, @WindowOpsTimerCallback, Self);
 
   InitIcons();
   SetupUI();
@@ -203,6 +219,11 @@ destructor TFileSamaWindow.Destroy();
     end;
   end;
 begin
+  if Assigned(ft_set_timer) then
+    ft_set_timer(0, nil, nil);
+  if FOpsClient <> nil then
+    FreeAndNil(FOpsClient);
+
   if (FPlacesTree <> nil) and (FPlacesTree.Root <> nil) then
     FreeAllNodeData(FPlacesTree.Root);
   FreeIcons();
@@ -325,10 +346,12 @@ end;
 
 procedure TFileSamaWindow.SetupPlacesTree();
 var
-  homeDir, bkmkFile, line, uri, bLabel, bPath, sub, dev, mnt: string;
-  spacePos: Integer;
+  homeDir, bkmkFile, line, uri, bLabel, bPath, devTitle, devTarget: string;
+  spacePos, i: Integer;
   tf: TextFile;
-  seenMounts: TStringList;
+  compNode, devNode: TFtTreeNode;
+  devices: TStorageDeviceArray;
+  devItem: TStorageDevice;
 
   procedure FreeAllNodeData(ANode: TFtTreeNode);
   var
@@ -349,28 +372,20 @@ var
     end;
   end;
 
-  procedure AddPlaceNode(const AText, APath: string; AIcon: TFtBitmap);
+  procedure AddPlaceNode(AParent: TFtTreeNode; const AText, APath: string; AIcon: TFtBitmap);
   var
     n: TFtTreeNode;
     pathBuf: PChar;
   begin
-    if (APath <> homeDir) and (APath <> '/') and not DirectoryExists(APath) then
+    if (APath <> homeDir) and (APath <> '/') and not DirectoryExists(APath) and (Pos('/dev/', APath) <> 1) then
       Exit;
-    n := FPlacesTree.AddNode(AText);
+    n := FPlacesTree.AddNode(AText, AParent);
     n.Expanded := True;
     n.SetIcon(AIcon);
     GetMem(pathBuf, Length(APath) + 1);
     Move(Pointer(APath)^, pathBuf^, Length(APath));
     pathBuf[Length(APath)] := #0;
     n.Data := pathBuf;
-  end;
-
-  function DecodeMountEscape(const S: string): string;
-  begin
-    Result := StringReplace(S, '\040', ' ', [rfReplaceAll]);
-    Result := StringReplace(Result, '\011', #9, [rfReplaceAll]);
-    Result := StringReplace(Result, '\012', #10, [rfReplaceAll]);
-    Result := StringReplace(Result, '\134', '\', [rfReplaceAll]);
   end;
 
 begin
@@ -383,15 +398,20 @@ begin
 
   homeDir := GetHomeDir();
 
-  { Places }
-  AddPlaceNode('Home',      homeDir, FIconHome);
-  AddPlaceNode('Desktop',   GetDesktopDir(), FIconDesktop);
-  AddPlaceNode('Documents', GetDocumentsDir(), FIconDocuments);
-  AddPlaceNode('Downloads', GetDownloadsDir(), FIconDownloads);
-  AddPlaceNode('Pictures',  GetPicturesDir(), FIconPictures);
-  AddPlaceNode('Music',     GetMusicDir(), FIconMusic);
-  AddPlaceNode('Videos',    GetVideosDir(), FIconVideos);
-  AddPlaceNode('Trash',     GetTrashFilesDir(), FIconTrash);
+  { Section 1: Computer }
+  compNode := FPlacesTree.AddNode('Computer');
+  compNode.IsHeader := True;
+  compNode.Expanded := True;
+
+  AddPlaceNode(compNode, 'Home',      homeDir, FIconHome);
+  AddPlaceNode(compNode, 'Desktop',   GetDesktopDir(), FIconDesktop);
+  AddPlaceNode(compNode, 'Documents', GetDocumentsDir(), FIconDocuments);
+  AddPlaceNode(compNode, 'Downloads', GetDownloadsDir(), FIconDownloads);
+  AddPlaceNode(compNode, 'Pictures',  GetPicturesDir(), FIconPictures);
+  AddPlaceNode(compNode, 'Music',     GetMusicDir(), FIconMusic);
+  AddPlaceNode(compNode, 'Videos',    GetVideosDir(), FIconVideos);
+  AddPlaceNode(compNode, 'Root',      '/', FIconDrive);
+  AddPlaceNode(compNode, 'Trash',     GetTrashFilesDir(), FIconTrash);
 
   { Bookmarks from ~/.config/gtk-3.0/bookmarks }
   bkmkFile := homeDir + '/.config/gtk-3.0/bookmarks';
@@ -434,58 +454,46 @@ begin
              (bPath <> GetMusicDir()) and
              (bPath <> GetVideosDir()) and
              DirectoryExists(bPath) then
-            AddPlaceNode(bLabel, bPath, FIconBookmark);
+            AddPlaceNode(compNode, bLabel, bPath, FIconBookmark);
         end;
       end;
       CloseFile(tf);
     end;
   end;
 
-  { Devices / Mounts }
-  AddPlaceNode('Root', '/', FIconDrive);
+  { Section 2: Devices }
+  devNode := FPlacesTree.AddNode('Devices');
+  devNode.IsHeader := True;
+  devNode.Expanded := True;
 
-  seenMounts := TStringList.Create();
-  try
-    seenMounts.Add('/');
-    if FileExists('/proc/mounts') then
+  devices := GetStorageDevices();
+  for i := 0 to High(devices) do
+  begin
+    devItem := devices[i];
+
+    if devItem.VolumeLabel <> '' then
+      devTitle := devItem.VolumeLabel
+    else if devItem.IsRemovable then
     begin
-      AssignFile(tf, '/proc/mounts');
-      {$I-}
-      Reset(tf);
-      {$I+}
-      if IOResult = 0 then
-      begin
-        while not Eof(tf) do
-        begin
-          ReadLn(tf, line);
-          line := Trim(line);
-          if line = '' then Continue;
-          spacePos := Pos(' ', line);
-          if spacePos = 0 then Continue;
-          dev := Copy(line, 1, spacePos - 1);
-          sub := Trim(Copy(line, spacePos + 1, MaxInt));
-          spacePos := Pos(' ', sub);
-          if spacePos = 0 then Continue;
-          mnt := DecodeMountEscape(Copy(sub, 1, spacePos - 1));
-
-          if (Pos('/media/', mnt) = 1) or
-             (Pos('/run/media/', mnt) = 1) or
-             (Pos('/mnt/', mnt) = 1) then
-          begin
-            if (seenMounts.IndexOf(mnt) < 0) and DirectoryExists(mnt) then
-            begin
-              seenMounts.Add(mnt);
-              bLabel := ExtractFileName(mnt);
-              if bLabel = '' then bLabel := mnt;
-              AddPlaceNode(bLabel, mnt, FIconDrive);
-            end;
-          end;
-        end;
-        CloseFile(tf);
-      end;
+      if devItem.Model <> '' then
+        devTitle := devItem.Model + ' (' + devItem.SizeStr + ')'
+      else
+        devTitle := 'USB Drive (' + devItem.SizeStr + ')';
+    end
+    else
+    begin
+      if devItem.SizeStr <> '' then
+        devTitle := devItem.Name + ' (' + devItem.SizeStr + ')'
+      else
+        devTitle := devItem.Name;
     end;
-  finally
-    seenMounts.Free();
+
+    if devItem.MountPoint <> '' then
+      devTarget := devItem.MountPoint
+    else
+      devTarget := devItem.DevPath;
+
+    AddPlaceNode(devNode, devTitle, devTarget, FIconDrive);
   end;
 end;
 
@@ -549,6 +557,8 @@ begin
   if w is TFtIconView then
   begin
     FFileGrid := TFtIconView(w);
+    FFileGrid.ScrollBarMode := ftsbmVerticalOnly;
+    FFileGrid.MultiSelect := True;
     FFileGrid.OnSelect := @HandleGridSelect;
     FFileGrid.OnActivate := @HandleGridActivate;
     if FContextMenu <> nil then
@@ -569,11 +579,13 @@ begin
 
   if FFileTable <> nil then
   begin
+    FFileTable.MultiSelect := True;
     FFileTable.OnSelectRow := @HandleTableSelectRow;
     FFileTable.OnRowDoubleClick := @HandleTableRowDoubleClick;
     FFileTable.OnColumnClick := @HandleColumnClick;
     if FContextMenu <> nil then
       FFileTable.ContextMenuHandle := FContextMenu.Handle;
+    UpdateTableSortIndicators();
   end;
 
   // Wire up Menu actions
@@ -618,6 +630,15 @@ begin
   Self.OnKey := @HandleWindowKey;
 
   SetupPlacesTree();
+
+  if FViewMode = fsvmList then
+  begin
+    if FFileTable <> nil then FFileTable.SetFocus();
+  end
+  else
+  begin
+    if FFileGrid <> nil then FFileGrid.SetFocus();
+  end;
 end;
 
 procedure TFileSamaWindow.HookMenu(const AId: string; AHandler: TFtMenuClickEvent);
@@ -660,6 +681,14 @@ begin
     RefreshTable();
     UpdateNavigationState();
     UpdateStatusBar();
+    if FViewMode = fsvmList then
+    begin
+      if FFileTable <> nil then FFileTable.SetFocus();
+    end
+    else
+    begin
+      if FFileGrid <> nil then FFileGrid.SetFocus();
+    end;
   finally
     FNavigating := False;
   end;
@@ -672,6 +701,8 @@ var
   matches: Boolean;
 begin
   if (FFileTable = nil) and (FFileGrid = nil) then Exit;
+
+  UpdateTableSortIndicators();
 
   if FFileTable <> nil then FFileTable.ClearRows();
   if FFileGrid <> nil then FFileGrid.Clear();
@@ -705,7 +736,6 @@ begin
     begin
       gridIdx := FFileGrid.AddItem(item.Name, GetFileIcon(item.IsDirectory, item.Name, True));
       FFileGrid.IconNames[gridIdx] := GetFileIconName(item.IsDirectory, item.Name);
-      FFileGrid.Subtexts[gridIdx] := item.SizeFormatted;
       FFileGrid.Tags[gridIdx] := i;
     end;
   end;
@@ -758,12 +788,37 @@ end;
 
 procedure TFileSamaWindow.HandleTreeSelect(Sender: TFtTreeView; Node: TFtTreeNode);
 var
-  nodeName: string;
+  nodeName, targetPath, mountPath: string;
+  pathBuf: PChar;
 begin
-  if Node = nil then Exit;
+  if (Node = nil) or Node.IsHeader then Exit;
+
   if Node.Data <> nil then
   begin
-    NavigateTo(string(PChar(Node.Data)), True);
+    targetPath := string(PChar(Node.Data));
+
+    // Handle unmounted block device path (e.g. /dev/sda1)
+    if Pos('/dev/', targetPath) = 1 then
+    begin
+      if MountBlockDevice(targetPath, mountPath) then
+      begin
+        FreeMem(Node.Data);
+        GetMem(pathBuf, Length(mountPath) + 1);
+        Move(Pointer(mountPath)^, pathBuf^, Length(mountPath));
+        pathBuf[Length(mountPath)] := #0;
+        Node.Data := pathBuf;
+
+        NavigateTo(mountPath, True);
+      end
+      else
+      begin
+        if FStatusText <> nil then
+          FStatusText.Text := 'Failed to mount ' + targetPath;
+      end;
+      Exit;
+    end;
+
+    NavigateTo(targetPath, True);
     Exit;
   end;
 
@@ -821,6 +876,72 @@ begin
   end;
 end;
 
+function TFileSamaWindow.GetSelectedItems(out AItems: TFileItemArray): Boolean;
+var
+  indices: array of Integer;
+  count, i, selIdx, modelIdx: Integer;
+  item: TFileItem;
+begin
+  SetLength(AItems, 0);
+
+  if FViewMode = fsvmList then
+  begin
+    if FFileTable <> nil then
+    begin
+      count := FFileTable.SelectedRowCount;
+      if count > 0 then
+      begin
+        SetLength(indices, count);
+        FFileTable.GetSelectedRows(indices);
+      end
+      else if FFileTable.SelectedRow >= 0 then
+      begin
+        SetLength(indices, 1);
+        indices[0] := FFileTable.SelectedRow;
+      end;
+    end;
+  end
+  else
+  begin
+    if FFileGrid <> nil then
+    begin
+      count := FFileGrid.SelectedCount;
+      if count > 0 then
+      begin
+        SetLength(indices, count);
+        FFileGrid.GetSelectedIndices(indices);
+      end
+      else if FFileGrid.SelectedIndex >= 0 then
+      begin
+        SetLength(indices, 1);
+        indices[0] := FFileGrid.SelectedIndex;
+      end;
+    end;
+  end;
+
+  for i := 0 to Length(indices) - 1 do
+  begin
+    selIdx := indices[i];
+    if (selIdx >= 0) and (selIdx < Length(FFilteredIndices)) then
+    begin
+      modelIdx := FFilteredIndices[selIdx];
+      if (modelIdx >= 0) and (modelIdx < FModel.Count) then
+      begin
+        SetLength(AItems, Length(AItems) + 1);
+        AItems[High(AItems)] := FModel[modelIdx];
+      end;
+    end;
+  end;
+
+  if (Length(AItems) = 0) and GetSelectedItem(item) then
+  begin
+    SetLength(AItems, 1);
+    AItems[0] := item;
+  end;
+
+  Result := Length(AItems) > 0;
+end;
+
 procedure TFileSamaWindow.SetViewMode(AMode: TFileSamaViewMode);
 var
   selIdx: Integer;
@@ -835,42 +956,75 @@ begin
       selIdx := FFileGrid.SelectedIndex;
       FFileGrid.Visible := False;
       FFileTable.Visible := True;
+      FFileTable.SetFocus();
       if selIdx >= 0 then
       begin
         FFileTable.SelectedRow := selIdx;
         HandleTableSelectRow(FFileTable, selIdx);
-      end;
+      end
+      else
+        UpdateStatusBar();
     end
     else
     begin
       selIdx := FFileTable.SelectedRow;
       FFileTable.Visible := False;
       FFileGrid.Visible := True;
+      FFileGrid.SetFocus();
       if selIdx >= 0 then
       begin
         FFileGrid.SelectedIndex := selIdx;
         FFileGrid.ScrollIntoView(selIdx);
         HandleGridSelect(FFileGrid, selIdx);
-      end;
+      end
+      else
+        UpdateStatusBar();
     end;
   end;
 end;
 
 procedure TFileSamaWindow.HandleTableSelectRow(Sender: TFtTable; RowIndex: Integer);
 var
-  modelIdx: Integer;
+  modelIdx, selCount, selRow: Integer;
   item: TFileItem;
+  indices: array[0..0] of Integer;
 begin
-  if (RowIndex >= 0) and (RowIndex < Length(FFilteredIndices)) then
+  if FFileTable <> nil then
   begin
-    modelIdx := FFilteredIndices[RowIndex];
+    selCount := FFileTable.SelectedRowCount;
+    if selCount = 0 then
+    begin
+      UpdateStatusBar();
+      Exit;
+    end;
+    if selCount > 1 then
+    begin
+      if FStatusText <> nil then
+        FStatusText.Text := Format('%d items selected', [selCount]);
+      Exit;
+    end;
+
+    if FFileTable.GetSelectedRows(indices) = 1 then
+      selRow := indices[0]
+    else
+      selRow := RowIndex;
+  end
+  else
+    selRow := RowIndex;
+
+  if (selRow >= 0) and (selRow < Length(FFilteredIndices)) then
+  begin
+    modelIdx := FFilteredIndices[selRow];
     if (modelIdx >= 0) and (modelIdx < FModel.Count) then
     begin
       item := FModel[modelIdx];
       if FStatusText <> nil then
         FStatusText.Text := Format('"%s" selected (%s, %s)', [item.Name, item.TypeDescription, item.SizeFormatted]);
+      Exit;
     end;
   end;
+
+  UpdateStatusBar();
 end;
 
 procedure TFileSamaWindow.HandleTableRowDoubleClick(Sender: TFtTable; RowIndex: Integer);
@@ -894,19 +1048,46 @@ end;
 
 procedure TFileSamaWindow.HandleGridSelect(Sender: TFtIconView; ItemIndex: Integer);
 var
-  modelIdx: Integer;
+  modelIdx, selCount, selIdx: Integer;
   item: TFileItem;
+  indices: array[0..0] of Integer;
 begin
-  if (ItemIndex >= 0) and (ItemIndex < Length(FFilteredIndices)) then
+  if FFileGrid <> nil then
   begin
-    modelIdx := FFilteredIndices[ItemIndex];
+    selCount := FFileGrid.SelectedCount;
+    if selCount = 0 then
+    begin
+      UpdateStatusBar();
+      Exit;
+    end;
+    if selCount > 1 then
+    begin
+      if FStatusText <> nil then
+        FStatusText.Text := Format('%d items selected', [selCount]);
+      Exit;
+    end;
+
+    if FFileGrid.GetSelectedIndices(indices) = 1 then
+      selIdx := indices[0]
+    else
+      selIdx := ItemIndex;
+  end
+  else
+    selIdx := ItemIndex;
+
+  if (selIdx >= 0) and (selIdx < Length(FFilteredIndices)) then
+  begin
+    modelIdx := FFilteredIndices[selIdx];
     if (modelIdx >= 0) and (modelIdx < FModel.Count) then
     begin
       item := FModel[modelIdx];
       if FStatusText <> nil then
         FStatusText.Text := Format('"%s" selected (%s, %s)', [item.Name, item.TypeDescription, item.SizeFormatted]);
+      Exit;
     end;
   end;
+
+  UpdateStatusBar();
 end;
 
 procedure TFileSamaWindow.HandleGridActivate(Sender: TFtIconView; ItemIndex: Integer);
@@ -1038,12 +1219,32 @@ begin
   SetViewMode(fsvmGrid);
 end;
 
+procedure TFileSamaWindow.UpdateTableSortIndicators();
+var
+  i: Integer;
+begin
+  if FFileTable = nil then Exit;
+  for i := 0 to FFileTable.ColumnCount - 1 do
+  begin
+    if i = FModel.SortColumn then
+    begin
+      if FModel.SortAscending then
+        FFileTable.ColumnSortOrders[i] := ftsoAscending
+      else
+        FFileTable.ColumnSortOrders[i] := ftsoDescending;
+    end
+    else
+      FFileTable.ColumnSortOrders[i] := ftsoNone;
+  end;
+end;
+
 procedure TFileSamaWindow.HandleColumnClick(Sender: TFtTable; ColumnIndex: Integer);
 begin
   if FModel.SortColumn = ColumnIndex then
     FModel.Sort(ColumnIndex, not FModel.SortAscending)
   else
     FModel.Sort(ColumnIndex, True);
+  UpdateTableSortIndicators();
   RefreshTable();
 end;
 
@@ -1070,28 +1271,17 @@ end;
 
 procedure TFileSamaWindow.MenuProperties(Sender: TFtMenuItem);
 var
-  item: TFileItem;
-  msg: string;
+  items: TFileItemArray;
 begin
-  if GetSelectedItem(item) then
+  if GetSelectedItems(items) and (Length(items) > 0) then
   begin
-    msg := Format('Name: %s' + LineEnding +
-                  'Path: %s' + LineEnding +
-                  'Type: %s (%s)' + LineEnding +
-                  'Size: %s' + LineEnding +
-                  'Permissions: %s' + LineEnding +
-                  'Modified: %s',
-                  [item.Name, item.FullPath, item.TypeDescription, item.MimeType,
-                   item.SizeFormatted, item.Permissions, item.ModTimeFormatted]);
-    TFtMessageDialog.ShowMessage(msg, 'Item Properties');
+    if Length(items) = 1 then
+      TFilePropertiesDialog.Execute(items[0], Self)
+    else
+      TFilePropertiesDialog.Execute(items, Self);
   end
   else
-  begin
-    msg := Format('Location: %s' + LineEnding +
-                  'Available Space: %s',
-                  [FModel.CurrentPath, GetAvailableDiskSpace(FModel.CurrentPath)]);
-    TFtMessageDialog.ShowMessage(msg, 'Directory Properties');
-  end;
+    TFilePropertiesDialog.Execute(FModel.CurrentPath, Self);
 end;
 
 type
@@ -1239,6 +1429,15 @@ begin
   hasShift := (mods and FT_KEY_MOD_SHIFT) <> 0;
   hasAlt := (mods and FT_KEY_MOD_ALT) <> 0;
 
+  // Escape: clear selection and restore directory summary
+  if AKey = $FF1B then
+  begin
+    if FFileTable <> nil then FFileTable.ClearSelection();
+    if FFileGrid <> nil then FFileGrid.ClearSelection();
+    UpdateStatusBar();
+    Exit;
+  end;
+
   // F2: Rename
   if AKey = $FFBF then
   begin
@@ -1351,6 +1550,16 @@ begin
       MenuQuit(nil);
       Exit;
     end;
+    if (AKey = $31) then // Ctrl+1: List View
+    begin
+      SetViewMode(fsvmList);
+      Exit;
+    end;
+    if (AKey = $32) then // Ctrl+2: Grid / Icon View
+    begin
+      SetViewMode(fsvmGrid);
+      Exit;
+    end;
     if (AKey = $002B) or (AKey = $003D) or (AKey = $FFAB) then // Ctrl+Plus/Equal/KP_Add: Zoom In
     begin
       if (FViewMode = fsvmGrid) and (FFileGrid <> nil) then
@@ -1417,38 +1626,122 @@ end;
 
 procedure TFileSamaWindow.MenuCut(Sender: TFtMenuItem);
 var
-  item: TFileItem;
+  items: TFileItemArray;
+  paths: array of string;
+  i: Integer;
 begin
-  if GetSelectedItem(item) then
+  if GetSelectedItems(items) then
   begin
-    SetFileClipboard([item.FullPath], True);
+    SetLength(paths, Length(items));
+    for i := 0 to Length(items) - 1 do
+      paths[i] := items[i].FullPath;
+    SetFileClipboard(paths, True);
     if FStatusText <> nil then
-      FStatusText.Text := Format('Cut "%s" to clipboard', [item.Name]);
+    begin
+      if Length(paths) = 1 then
+        FStatusText.Text := Format('Cut "%s" to clipboard', [items[0].Name])
+      else
+        FStatusText.Text := Format('Cut %d items to clipboard', [Length(paths)]);
+    end;
   end;
 end;
 
 procedure TFileSamaWindow.MenuCopy(Sender: TFtMenuItem);
 var
-  item: TFileItem;
+  items: TFileItemArray;
+  paths: array of string;
+  i: Integer;
 begin
-  if GetSelectedItem(item) then
+  if GetSelectedItems(items) then
   begin
-    SetFileClipboard([item.FullPath], False);
+    SetLength(paths, Length(items));
+    for i := 0 to Length(items) - 1 do
+      paths[i] := items[i].FullPath;
+    SetFileClipboard(paths, False);
     if FStatusText <> nil then
-      FStatusText.Text := Format('Copied "%s" to clipboard', [item.Name]);
+    begin
+      if Length(paths) = 1 then
+        FStatusText.Text := Format('Copied "%s" to clipboard', [items[0].Name])
+      else
+        FStatusText.Text := Format('Copied %d items to clipboard', [Length(paths)]);
+    end;
+  end;
+end;
+
+procedure TFileSamaWindow.PollOpsMessages();
+var
+  msg: TFileOpsIpcMessage;
+  cleanDst, cleanCur: string;
+begin
+  if FOpsClient = nil then Exit;
+  if not FOpsClient.Connected then
+    FOpsClient.Connect();
+
+  if not FOpsClient.Connected then Exit;
+
+  while FOpsClient.ReadMessage(msg) do
+  begin
+    try
+      if msg.Evt = 'complete' then
+      begin
+        cleanDst := msg.Destination;
+        while (Length(cleanDst) > 1) and (cleanDst[Length(cleanDst)] = '/') do
+          SetLength(cleanDst, Length(cleanDst) - 1);
+
+        cleanCur := FModel.CurrentPath;
+        while (Length(cleanCur) > 1) and (cleanCur[Length(cleanCur)] = '/') do
+          SetLength(cleanCur, Length(cleanCur) - 1);
+
+        if (cleanDst = cleanCur) or
+           (msg.OpType = 'delete') or (msg.OpType = 'trash') or (msg.OpType = 'move') or
+           (msg.OpType = 'copy') then
+        begin
+          FModel.ScanDirectory(FModel.CurrentPath);
+          RefreshTable();
+          if FStatusText <> nil then
+          begin
+            if msg.Success then
+              FStatusText.Text := Format('Operation completed: %d item(s)', [msg.Count])
+            else if msg.Error <> '' then
+              FStatusText.Text := 'Operation error: ' + msg.Error;
+          end;
+        end;
+      end
+      else if msg.Evt = 'progress' then
+      begin
+        if (msg.Status = 'running') and (FStatusText <> nil) and (msg.CurrentFile <> '') then
+          FStatusText.Text := Format('Processing "%s"...', [msg.CurrentFile]);
+      end;
+    finally
+      msg.Free();
+    end;
   end;
 end;
 
 procedure TFileSamaWindow.MenuPaste(Sender: TFtMenuItem);
 var
+  jobId: string;
   pastedCount: Integer;
 begin
-  pastedCount := PasteClipboard(FModel.CurrentPath);
-  if pastedCount > 0 then
+  if (FOpsClient <> nil) and not FOpsClient.Connected then
+    FOpsClient.Connect();
+
+  if PasteClipboardAsync(FModel.CurrentPath, jobId, FOpsClient) then
   begin
-    NavigateTo(FModel.CurrentPath, False);
     if FStatusText <> nil then
-      FStatusText.Text := Format('Pasted %d item(s)', [pastedCount]);
+      FStatusText.Text := 'Pasting items in background...';
+    PollOpsMessages();
+  end
+  else
+  begin
+    // Fallback synchronous paste
+    pastedCount := PasteClipboard(FModel.CurrentPath);
+    if pastedCount > 0 then
+    begin
+      NavigateTo(FModel.CurrentPath, False);
+      if FStatusText <> nil then
+        FStatusText.Text := Format('Pasted %d item(s)', [pastedCount]);
+    end;
   end;
 end;
 
@@ -1477,33 +1770,101 @@ end;
 
 procedure TFileSamaWindow.MenuDelete(Sender: TFtMenuItem);
 var
-  item: TFileItem;
+  items: TFileItemArray;
+  paths: array of string;
+  i, count: Integer;
+  jobId: string;
 begin
-  if GetSelectedItem(item) then
+  if GetSelectedItems(items) then
   begin
-    if TrashItem(item.FullPath) then
+    SetLength(paths, Length(items));
+    for i := 0 to Length(items) - 1 do
+      paths[i] := items[i].FullPath;
+
+    if (FOpsClient <> nil) and not FOpsClient.Connected then
+      FOpsClient.Connect();
+
+    if TrashItemsAsync(paths, jobId, FOpsClient) then
     begin
-      NavigateTo(FModel.CurrentPath, False);
       if FStatusText <> nil then
-        FStatusText.Text := Format('Moved "%s" to trash', [item.Name]);
+        FStatusText.Text := Format('Moving %d item(s) to trash in background...', [Length(paths)]);
+      PollOpsMessages();
+    end
+    else
+    begin
+      // Fallback synchronous
+      count := 0;
+      for i := 0 to Length(items) - 1 do
+      begin
+        if TrashItem(items[i].FullPath) then
+          Inc(count);
+      end;
+      if count > 0 then
+      begin
+        NavigateTo(FModel.CurrentPath, False);
+        if FStatusText <> nil then
+        begin
+          if count = 1 then
+            FStatusText.Text := Format('Moved "%s" to trash', [items[0].Name])
+          else
+            FStatusText.Text := Format('Moved %d items to trash', [count]);
+        end;
+      end;
     end;
   end;
 end;
 
 procedure TFileSamaWindow.MenuDeletePermanent(Sender: TFtMenuItem);
 var
-  item: TFileItem;
+  items: TFileItemArray;
+  paths: array of string;
+  i, count: Integer;
+  promptMsg, jobId: string;
 begin
-  if GetSelectedItem(item) then
+  if GetSelectedItems(items) then
   begin
-    if TFtMessageDialog.Confirm('Delete Permanently',
-      Format('Are you sure you want to permanently delete "%s"?', [item.Name]),
+    if Length(items) = 1 then
+      promptMsg := Format('Are you sure you want to permanently delete "%s"?', [items[0].Name])
+    else
+      promptMsg := Format('Are you sure you want to permanently delete %d items?', [Length(items)]);
+
+    if TFtMessageDialog.Confirm('Delete Permanently', promptMsg,
       'If you delete an item, it is permanently lost.') then
     begin
-      DeletePermanently(item.FullPath);
-      NavigateTo(FModel.CurrentPath, False);
-      if FStatusText <> nil then
-        FStatusText.Text := Format('Permanently deleted "%s"', [item.Name]);
+      SetLength(paths, Length(items));
+      for i := 0 to Length(items) - 1 do
+        paths[i] := items[i].FullPath;
+
+      if (FOpsClient <> nil) and not FOpsClient.Connected then
+        FOpsClient.Connect();
+
+      if DeleteItemsAsync(paths, jobId, FOpsClient) then
+      begin
+        if FStatusText <> nil then
+          FStatusText.Text := Format('Deleting %d item(s) in background...', [Length(paths)]);
+        PollOpsMessages();
+      end
+      else
+      begin
+        // Fallback synchronous
+        count := 0;
+        for i := 0 to Length(items) - 1 do
+        begin
+          if DeletePermanently(items[i].FullPath) then
+            Inc(count);
+        end;
+        if count > 0 then
+        begin
+          NavigateTo(FModel.CurrentPath, False);
+          if FStatusText <> nil then
+          begin
+            if count = 1 then
+              FStatusText.Text := Format('Permanently deleted "%s"', [items[0].Name])
+            else
+              FStatusText.Text := Format('Permanently deleted %d items', [count]);
+          end;
+        end;
+      end;
     end;
   end;
 end;

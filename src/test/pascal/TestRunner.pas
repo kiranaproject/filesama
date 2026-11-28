@@ -6,9 +6,15 @@ program TestRunner;
 {$mode objfpc}{$H+}
 
 uses
+  {$IFDEF UNIX}
+  cthreads,
+  {$ENDIF}
   Classes, SysUtils, fpcunit, testregistry, consoletestrunner,
   FileSama.Model.Test,
   FileSama.Ops.Test,
+  FileSama.Ops.Ipc.Test,
+  FileSama.Ops.Engine.Test,
+  FileSama.Properties.Test,
   FileSama.Window.Test;
 
 var

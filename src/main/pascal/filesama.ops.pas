@@ -8,10 +8,23 @@ unit FileSama.Ops;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, BaseUnix, ctypes, ftpas.app;
+  Classes, SysUtils, StrUtils, BaseUnix, ctypes, Process, ftpas.app,
+  FileSama.Ops.Ipc;
 
 type
   TStringArray = array of string;
+
+  TStorageDevice = record
+    Name       : string;
+    DevPath    : string;
+    MountPoint : string;
+    VolumeLabel: string;
+    FsType     : string;
+    SizeStr    : string;
+    Model      : string;
+    IsRemovable: Boolean;
+  end;
+  TStorageDeviceArray = array of TStorageDevice;
 
 function  GetHomeDir(): string;
 function  GetDesktopDir(): string;
@@ -35,6 +48,9 @@ procedure SetFileClipboard(const APaths: array of string; ACut: Boolean);
 function  HasFileClipboard(): Boolean;
 function  GetFileClipboard(out APaths: TStringArray; out AIsCut: Boolean): Boolean;
 function  PasteClipboard(const ADestDir: string): Integer;
+function  PasteClipboardAsync(const ADestDir: string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
+function  TrashItemsAsync(const APaths: array of string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
+function  DeleteItemsAsync(const APaths: array of string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
 
 { FreeDesktop Trash Specification (~/.local/share/Trash) }
 function  TrashItem(const APath: string): Boolean;
@@ -47,6 +63,9 @@ procedure LaunchTerminalAt(const APath: string);
 function  CreateNewFolder(const AParentPath, AFolderName: string): Boolean;
 function  DeleteItem(const APath: string): Boolean;
 function  RenameItem(const AOldPath, ANewPath: string): Boolean;
+
+function  GetStorageDevices(): TStorageDeviceArray;
+function  MountBlockDevice(const ADevPath: string; out AMountPath: string): Boolean;
 
 implementation
 
@@ -650,6 +669,379 @@ begin
 
   if isCut and (Result > 0) then
     FtApp().ClipboardText := '';
+end;
+
+function PasteClipboardAsync(const ADestDir: string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
+var
+  paths: TStringArray;
+  isCut: Boolean;
+  client: TFileOpsIpcClient;
+  ownsClient: Boolean;
+  opType: string;
+  i: Integer;
+  srcArr: array of string;
+begin
+  AJobId := '';
+  Result := False;
+  if not DirectoryExists(ADestDir) then Exit;
+  if not GetFileClipboard(paths, isCut) then Exit;
+  if Length(paths) = 0 then Exit;
+
+  if isCut then
+    opType := 'move'
+  else
+    opType := 'copy';
+
+  SetLength(srcArr, Length(paths));
+  for i := 0 to Length(paths) - 1 do
+    srcArr[i] := paths[i];
+
+  if AClient <> nil then
+  begin
+    client := AClient;
+    ownsClient := False;
+  end
+  else
+  begin
+    client := TFileOpsIpcClient.Create();
+    ownsClient := True;
+  end;
+
+  try
+    if client.EnsureServerRunning() then
+    begin
+      AJobId := client.EnqueueOperation(opType, srcArr, ADestDir, 'prompt');
+      Result := (AJobId <> '');
+      if Result and isCut then
+        FtApp().ClipboardText := '';
+    end;
+  finally
+    if ownsClient then
+      client.Free();
+  end;
+end;
+
+function TrashItemsAsync(const APaths: array of string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
+var
+  client: TFileOpsIpcClient;
+  ownsClient: Boolean;
+begin
+  AJobId := '';
+  Result := False;
+  if Length(APaths) = 0 then Exit;
+
+  if AClient <> nil then
+  begin
+    client := AClient;
+    ownsClient := False;
+  end
+  else
+  begin
+    client := TFileOpsIpcClient.Create();
+    ownsClient := True;
+  end;
+
+  try
+    if client.EnsureServerRunning() then
+    begin
+      AJobId := client.EnqueueOperation('trash', APaths, '', 'skip');
+      Result := (AJobId <> '');
+    end;
+  finally
+    if ownsClient then
+      client.Free();
+  end;
+end;
+
+function DeleteItemsAsync(const APaths: array of string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
+var
+  client: TFileOpsIpcClient;
+  ownsClient: Boolean;
+begin
+  AJobId := '';
+  Result := False;
+  if Length(APaths) = 0 then Exit;
+
+  if AClient <> nil then
+  begin
+    client := AClient;
+    ownsClient := False;
+  end
+  else
+  begin
+    client := TFileOpsIpcClient.Create();
+    ownsClient := True;
+  end;
+
+  try
+    if client.EnsureServerRunning() then
+    begin
+      AJobId := client.EnqueueOperation('delete', APaths, '', 'skip');
+      Result := (AJobId <> '');
+    end;
+  finally
+    if ownsClient then
+      client.Free();
+  end;
+end;
+
+function RunShellCommand(const ACmd: string; out AOutput: string): Boolean;
+var
+  p: TProcess;
+  buf: array[0..4095] of AnsiChar;
+  bytesRead: Integer;
+  mem: TMemoryStream;
+begin
+  AOutput := '';
+  Result := False;
+  p := TProcess.Create(nil);
+  mem := TMemoryStream.Create();
+  try
+    p.Executable := '/bin/sh';
+    p.Parameters.Add('-c');
+    p.Parameters.Add(ACmd);
+    p.Options := [poUsePipes, poStderrToOutPut];
+    p.ShowWindow := swoNone;
+    try
+      p.Execute();
+    except
+      Exit(False);
+    end;
+
+    while p.Running or (p.Output.NumBytesAvailable > 0) do
+    begin
+      if p.Output.NumBytesAvailable > 0 then
+      begin
+        bytesRead := p.Output.Read(buf[0], SizeOf(buf));
+        if bytesRead > 0 then
+          mem.Write(buf[0], bytesRead);
+      end
+      else
+        Sleep(5);
+    end;
+
+    p.WaitOnExit();
+    Result := (p.ExitStatus = 0);
+
+    if mem.Size > 0 then
+    begin
+      mem.Position := 0;
+      SetLength(AOutput, mem.Size);
+      mem.Read(AOutput[1], mem.Size);
+      AOutput := Trim(AOutput);
+    end;
+  finally
+    mem.Free();
+    p.Free();
+  end;
+end;
+
+function ExtractLsblkVal(const Line, Key: string): string;
+var
+  kStr: string;
+  p, pStart, pEnd: Integer;
+begin
+  Result := '';
+  kStr := Key + '="';
+  p := Pos(kStr, Line);
+  if p = 0 then Exit;
+  pStart := p + Length(kStr);
+  pEnd := pStart;
+  while (pEnd <= Length(Line)) and (Line[pEnd] <> '"') do
+  begin
+    if (Line[pEnd] = '\') and (pEnd < Length(Line)) then
+      Inc(pEnd);
+    Inc(pEnd);
+  end;
+  Result := Copy(Line, pStart, pEnd - pStart);
+  Result := StringReplace(Result, '\x20', ' ', [rfReplaceAll]);
+  Result := StringReplace(Result, '\"', '"', [rfReplaceAll]);
+  Result := StringReplace(Result, '\\', '\', [rfReplaceAll]);
+end;
+
+function GetStorageDevices(): TStorageDeviceArray;
+var
+  devList: TStorageDeviceArray;
+  outputStr, line, lType, lName, lPath, lFsType, lSize, lMount, lLabel, lRm, lModel: string;
+  curDiskModel, curDiskName: string;
+  curDiskRm: Boolean;
+  lines: TStringList;
+  i, count: Integer;
+  tf: TextFile;
+  spacePos: Integer;
+  dev, sub, mnt: string;
+
+  procedure AppendDevice(const AName, ADevPath, AMountPoint, ALabel, AFsType, ASize, AModel: string; AIsRemovable: Boolean);
+  begin
+    Inc(count);
+    SetLength(devList, count);
+    devList[count - 1].Name := AName;
+    devList[count - 1].DevPath := ADevPath;
+    devList[count - 1].MountPoint := AMountPoint;
+    devList[count - 1].VolumeLabel := ALabel;
+    devList[count - 1].FsType := AFsType;
+    devList[count - 1].SizeStr := ASize;
+    devList[count - 1].Model := AModel;
+    devList[count - 1].IsRemovable := AIsRemovable;
+  end;
+
+  function AlreadyHasPath(const APath: string): Boolean;
+  var
+    k: Integer;
+  begin
+    Result := False;
+    for k := 0 to count - 1 do
+    begin
+      if (devList[k].DevPath = APath) or
+         ((APath <> '') and (devList[k].MountPoint = APath)) then
+        Exit(True);
+    end;
+  end;
+
+  function DecodeMountEscape(const S: string): string;
+  begin
+    Result := StringReplace(S, '\040', ' ', [rfReplaceAll]);
+    Result := StringReplace(Result, '\011', #9, [rfReplaceAll]);
+    Result := StringReplace(Result, '\012', #10, [rfReplaceAll]);
+    Result := StringReplace(Result, '\134', '\', [rfReplaceAll]);
+  end;
+
+begin
+  devList := nil;
+  count := 0;
+  curDiskModel := '';
+  curDiskName := '';
+  curDiskRm := False;
+
+  if RunShellCommand('lsblk -P -o NAME,PATH,TYPE,FSTYPE,SIZE,MOUNTPOINT,LABEL,RM,MODEL 2>/dev/null', outputStr) and (outputStr <> '') then
+  begin
+    lines := TStringList.Create();
+    try
+      lines.Text := outputStr;
+      for i := 0 to lines.Count - 1 do
+      begin
+        line := Trim(lines[i]);
+        if line = '' then Continue;
+
+        lType := ExtractLsblkVal(line, 'TYPE');
+        lName := ExtractLsblkVal(line, 'NAME');
+        lPath := ExtractLsblkVal(line, 'PATH');
+        lFsType := LowerCase(ExtractLsblkVal(line, 'FSTYPE'));
+        lSize := ExtractLsblkVal(line, 'SIZE');
+        lMount := ExtractLsblkVal(line, 'MOUNTPOINT');
+        lLabel := ExtractLsblkVal(line, 'LABEL');
+        lRm := ExtractLsblkVal(line, 'RM');
+        lModel := ExtractLsblkVal(line, 'MODEL');
+
+        if lType = 'disk' then
+        begin
+          curDiskName := lName;
+          curDiskModel := lModel;
+          curDiskRm := (lRm = '1');
+
+          // Check if whole disk contains a filesystem (e.g. unpartitioned USB flash drive)
+          if (lFsType <> '') and (lFsType <> 'swap') and (lMount <> '/') and (lMount <> '/boot') and (lMount <> '/boot/efi') then
+          begin
+            AppendDevice(lName, lPath, lMount, lLabel, lFsType, lSize, curDiskModel, curDiskRm);
+          end;
+        end
+        else if lType = 'part' then
+        begin
+          if (lFsType = '') or (lFsType = 'swap') then Continue;
+          if lMount = '/' then Continue;
+          if (lMount = '/boot') or (lMount = '/boot/efi') then Continue;
+          if (lFsType = 'vfat') and (Pos('EFI', UpperCase(lLabel)) > 0) then Continue;
+          if (lLabel = 'VTOYEFI') then Continue;
+
+          AppendDevice(lName, lPath, lMount, lLabel, lFsType, lSize, curDiskModel, curDiskRm);
+        end;
+      end;
+    finally
+      lines.Free();
+    end;
+  end;
+
+  // Supplementary / fallback: scan /proc/mounts for mountpoints under /media, /run/media, /mnt
+  if FileExists('/proc/mounts') then
+  begin
+    AssignFile(tf, '/proc/mounts');
+    {$I-}
+    Reset(tf);
+    {$I+}
+    if IOResult = 0 then
+    begin
+      while not Eof(tf) do
+      begin
+        ReadLn(tf, line);
+        line := Trim(line);
+        if line = '' then Continue;
+        spacePos := Pos(' ', line);
+        if spacePos = 0 then Continue;
+        dev := Copy(line, 1, spacePos - 1);
+        sub := Trim(Copy(line, spacePos + 1, MaxInt));
+        spacePos := Pos(' ', sub);
+        if spacePos = 0 then Continue;
+        mnt := DecodeMountEscape(Copy(sub, 1, spacePos - 1));
+
+        if (Pos('/media/', mnt) = 1) or
+           (Pos('/run/media/', mnt) = 1) or
+           (Pos('/mnt/', mnt) = 1) then
+        begin
+          if not AlreadyHasPath(mnt) and not AlreadyHasPath(dev) and DirectoryExists(mnt) then
+          begin
+            lLabel := ExtractFileName(mnt);
+            if lLabel = '' then lLabel := mnt;
+            AppendDevice(ExtractFileName(dev), dev, mnt, lLabel, '', '', '', True);
+          end;
+        end;
+      end;
+      CloseFile(tf);
+    end;
+  end;
+
+  Result := devList;
+end;
+
+function MountBlockDevice(const ADevPath: string; out AMountPath: string): Boolean;
+var
+  outputStr: string;
+  atPos: Integer;
+begin
+  Result := False;
+  AMountPath := '';
+  if Pos('/dev/', ADevPath) <> 1 then Exit;
+
+  if not RunShellCommand('udisksctl mount -b "' + ADevPath + '" 2>&1', outputStr) then
+  begin
+    atPos := Pos('already mounted at', outputStr);
+    if atPos > 0 then
+      outputStr := Copy(outputStr, atPos + Length('already mounted at'), MaxInt)
+    else
+      Exit(False);
+  end;
+
+  atPos := Pos('already mounted at', outputStr);
+  if atPos > 0 then
+    AMountPath := Trim(Copy(outputStr, atPos + Length('already mounted at'), MaxInt))
+  else
+  begin
+    atPos := Pos(' at ', outputStr);
+    if atPos > 0 then
+      AMountPath := Trim(Copy(outputStr, atPos + 4, MaxInt))
+    else
+      Exit(False);
+  end;
+
+  if (Length(AMountPath) > 0) and (AMountPath[Length(AMountPath)] = '.') then
+    Delete(AMountPath, Length(AMountPath), 1);
+  if (Length(AMountPath) >= 2) and ((AMountPath[1] = '`') or (AMountPath[1] = '''') or (AMountPath[1] = '"')) then
+  begin
+    Delete(AMountPath, 1, 1);
+    if (Length(AMountPath) > 0) and ((AMountPath[Length(AMountPath)] = '''') or (AMountPath[Length(AMountPath)] = '`') or (AMountPath[Length(AMountPath)] = '"')) then
+      Delete(AMountPath, Length(AMountPath), 1);
+  end;
+
+  Result := DirectoryExists(AMountPath);
 end;
 
 end.

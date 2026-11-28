@@ -1,0 +1,429 @@
+// @form TFilePropertiesDialog
+//
+// filesama.properties.ftml — file and directory properties dialog layout
+// Copyright (c) 2026 Dio Affriza — SPDX-License-Identifier: MPL-2.0
+//
+Container {
+  id: root;
+  width: 480;
+  height: 560;
+  drawFrame: false;
+  style: "background-color: #fafbfc;";
+
+  // ── Header Area ──
+  Container {
+    id: headerArea;
+    anchors.top: parent.top;
+    anchors.left: parent.left;
+    anchors.right: parent.right;
+    height: 76;
+    padding: 0;
+    drawFrame: false;
+
+    Image {
+      id: imgIcon;
+      x: 20;
+      y: 14;
+      width: 48;
+      height: 48;
+      icon: "file";
+    }
+
+    Entry {
+      id: txtName;
+      anchors.left: imgIcon.right;
+      anchors.leftMargin: 16;
+      anchors.right: parent.right;
+      anchors.rightMargin: 20;
+      y: 12;
+      height: 28;
+      text: "File Name";
+      style: "font-weight: bold; font-size: 14px;";
+    }
+
+    Label {
+      id: lblType;
+      anchors.left: imgIcon.right;
+      anchors.leftMargin: 16;
+      anchors.right: parent.right;
+      anchors.rightMargin: 20;
+      y: 44;
+      height: 18;
+      text: "Document Type";
+      selectable: true;
+      color: "#586069";
+    }
+  }
+
+  // ── Multi-Tab Notebook ──
+  Notebook {
+    id: notebook;
+    anchors.top: headerArea.bottom;
+    anchors.topMargin: 4;
+    anchors.left: parent.left;
+    anchors.leftMargin: 16;
+    anchors.right: parent.right;
+    anchors.rightMargin: 16;
+    anchors.bottom: bottomBar.top;
+    anchors.bottomMargin: 8;
+    tabHeight: 32;
+
+    // ── Tab 1: General ──
+    TabPage {
+      id: tabGeneral;
+      title: "General";
+      closeable: false;
+
+      Label {
+        id: lblInfoHeading;
+        x: 10; y: 10;
+        height: 20;
+        text: "Information";
+        style: "font-weight: bold; font-size: 12px; color: #24292e;";
+      }
+
+      Label {
+        id: lblPathKey;
+        x: 10; y: 36;
+        width: 90; height: 20;
+        text: "Location:";
+        color: "#586069";
+      }
+      Label {
+        id: lblPath;
+        anchors.left: lblPathKey.right;
+        anchors.right: parent.right;
+        anchors.rightMargin: 10;
+        y: 36; height: 20;
+        text: "/path/to/item";
+        selectable: true;
+      }
+
+      Label {
+        id: lblSizeKey;
+        x: 10; y: 64;
+        width: 90; height: 20;
+        text: "Size:";
+        color: "#586069";
+      }
+      Label {
+        id: lblSize;
+        anchors.left: lblSizeKey.right;
+        anchors.right: parent.right;
+        anchors.rightMargin: 10;
+        y: 64; height: 20;
+        text: "0 B";
+        selectable: true;
+      }
+
+      Label {
+        id: lblFreeSpaceKey;
+        x: 10; y: 92;
+        width: 90; height: 20;
+        text: "Available:";
+        color: "#586069";
+      }
+      Label {
+        id: lblFreeSpace;
+        anchors.left: lblFreeSpaceKey.right;
+        anchors.right: parent.right;
+        anchors.rightMargin: 10;
+        y: 92; height: 20;
+        text: "--";
+        selectable: true;
+      }
+
+      Separator {
+        id: sepGeneralTime;
+        x: 10; y: 124;
+        width: 428; height: 1;
+        color: "#e1e4e8";
+      }
+
+      Label {
+        id: lblTimeHeading;
+        x: 10; y: 136;
+        height: 20;
+        text: "Timestamps";
+        style: "font-weight: bold; font-size: 12px; color: #24292e;";
+      }
+
+      Label {
+        id: lblModifiedKey;
+        x: 10; y: 162;
+        width: 90; height: 20;
+        text: "Modified:";
+        color: "#586069";
+      }
+      Label {
+        id: lblModified;
+        anchors.left: lblModifiedKey.right;
+        anchors.right: parent.right;
+        anchors.rightMargin: 10;
+        y: 162; height: 20;
+        text: "YYYY-MM-DD HH:MM:SS";
+        selectable: true;
+      }
+
+      Label {
+        id: lblAccessedKey;
+        x: 10; y: 190;
+        width: 90; height: 20;
+        text: "Accessed:";
+        color: "#586069";
+      }
+      Label {
+        id: lblAccessed;
+        anchors.left: lblAccessedKey.right;
+        anchors.right: parent.right;
+        anchors.rightMargin: 10;
+        y: 190; height: 20;
+        text: "YYYY-MM-DD HH:MM:SS";
+        selectable: true;
+      }
+    }
+
+    // ── Tab 2: Permissions ──
+    TabPage {
+      id: tabPermissions;
+      title: "Permissions";
+      closeable: false;
+
+      Label {
+        id: lblOwnerHeading;
+        x: 10; y: 8;
+        height: 20;
+        text: "Ownership";
+        style: "font-weight: bold; font-size: 12px; color: #24292e;";
+      }
+
+      Label {
+        id: lblOwnerKey;
+        x: 10; y: 32;
+        width: 100; height: 20;
+        text: "Owner:";
+        color: "#586069";
+      }
+      Label {
+        id: lblOwner;
+        x: 115; y: 32;
+        width: 320; height: 20;
+        text: "user (1000)";
+        selectable: true;
+      }
+
+      Label {
+        id: lblGroupKey;
+        x: 10; y: 58;
+        width: 100; height: 20;
+        text: "Group:";
+        color: "#586069";
+      }
+      Label {
+        id: lblGroup;
+        x: 115; y: 58;
+        width: 320; height: 20;
+        text: "user (1000)";
+        selectable: true;
+      }
+
+      Separator {
+        id: sepPermSection;
+        x: 10; y: 86;
+        width: 428; height: 1;
+        color: "#e1e4e8";
+      }
+
+      Label {
+        id: lblAccessHeading;
+        x: 10; y: 96;
+        height: 20;
+        text: "Access Permissions";
+        style: "font-weight: bold; font-size: 12px; color: #24292e;";
+      }
+
+      Label {
+        id: lblOwnerAccessKey;
+        x: 10; y: 124;
+        width: 100; height: 26;
+        text: "Owner access:";
+        color: "#586069";
+      }
+      ComboBox {
+        id: cmbOwnerAccess;
+        x: 115; y: 122;
+        width: 170; height: 28;
+        items: "Read and write, Read-only, None";
+        selectedIndex: 0;
+      }
+
+      Label {
+        id: lblGroupAccessKey;
+        x: 10; y: 158;
+        width: 100; height: 26;
+        text: "Group access:";
+        color: "#586069";
+      }
+      ComboBox {
+        id: cmbGroupAccess;
+        x: 115; y: 156;
+        width: 170; height: 28;
+        items: "Read and write, Read-only, None";
+        selectedIndex: 1;
+      }
+
+      Label {
+        id: lblOthersAccessKey;
+        x: 10; y: 192;
+        width: 100; height: 26;
+        text: "Others access:";
+        color: "#586069";
+      }
+      ComboBox {
+        id: cmbOthersAccess;
+        x: 115; y: 190;
+        width: 170; height: 28;
+        items: "Read and write, Read-only, None";
+        selectedIndex: 1;
+      }
+
+      CheckBox {
+        id: chkExecutable;
+        x: 10; y: 228;
+        width: 300; height: 24;
+        caption: "Allow executing file as program";
+      }
+
+      Label {
+        id: lblOctalKey;
+        x: 10; y: 260;
+        width: 100; height: 26;
+        text: "Octal mode:";
+        color: "#586069";
+      }
+      Entry {
+        id: txtOctalMode;
+        x: 115; y: 258;
+        width: 80; height: 26;
+        text: "0644";
+        style: "font-family: monospace;";
+      }
+
+      Button {
+        id: btnApplyEnclosed;
+        x: 10; y: 298;
+        width: 280; height: 28;
+        text: "Apply Permissions to Enclosed Files...";
+        visible: false;
+      }
+    }
+
+    // ── Tab 3: Open With ──
+    TabPage {
+      id: tabOpenWith;
+      title: "Open With";
+      closeable: false;
+
+      Label {
+        id: lblOpenWithHeading;
+        x: 10; y: 8;
+        height: 20;
+        text: "Applications supporting this file type:";
+        style: "font-weight: bold; font-size: 12px; color: #24292e;";
+      }
+
+      Table {
+        id: tblApps;
+        x: 10; y: 34;
+        width: 428; height: 180;
+        headerVisible: true;
+
+        TableColumn {
+          title: "Application";
+          width: 250;
+        }
+
+        TableColumn {
+          title: "Desktop ID";
+          width: 170;
+        }
+      }
+
+      Button {
+        id: btnSetDefault;
+        x: 10; y: 224;
+        width: 130; height: 28;
+        text: "Set as Default";
+      }
+
+      Label {
+        id: lblDefaultStatus;
+        x: 150; y: 228;
+        width: 288; height: 20;
+        text: "";
+        color: "#28a745";
+      }
+
+      Label {
+        id: lblCustomCommandKey;
+        x: 10; y: 264;
+        width: 130; height: 20;
+        text: "Custom command:";
+        color: "#586069";
+      }
+      Entry {
+        id: txtCustomCommand;
+        x: 10; y: 288;
+        width: 320; height: 26;
+        placeholder: "e.g. gedit %f";
+      }
+      Button {
+        id: btnAddCustom;
+        x: 338; y: 287;
+        width: 100; height: 28;
+        text: "Set Custom";
+      }
+    }
+  }
+
+  // ── Bottom Action Bar ──
+  Container {
+    id: bottomBar;
+    anchors.left: parent.left;
+    anchors.right: parent.right;
+    anchors.bottom: parent.bottom;
+    height: 48;
+    drawFrame: false;
+    style: "background-color: #f1f3f5; border-top: 1px solid #e1e4e8;";
+
+    Button {
+      id: btnCancel;
+      anchors.right: btnApply.left;
+      anchors.rightMargin: 8;
+      y: 9;
+      width: 80;
+      height: 30;
+      text: "Cancel";
+    }
+
+    Button {
+      id: btnApply;
+      anchors.right: btnOk.left;
+      anchors.rightMargin: 8;
+      y: 9;
+      width: 80;
+      height: 30;
+      text: "Apply";
+    }
+
+    Button {
+      id: btnOk;
+      anchors.right: parent.right;
+      anchors.rightMargin: 16;
+      y: 9;
+      width: 80;
+      height: 30;
+      text: "OK";
+    }
+  }
+}
