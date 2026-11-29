@@ -517,28 +517,8 @@ begin
 end;
 
 function TFilePropertiesDialog.GetIconName(const AFileName: string; AIsDir: Boolean): string;
-var
-  ext: string;
 begin
-  if AIsDir then Exit('folder');
-  ext := LowerCase(ExtractFileExt(AFileName));
-  if (ext <> '') and (ext[1] = '.') then
-    Delete(ext, 1, 1);
-  if (ext = 'png') or (ext = 'jpg') or (ext = 'jpeg') or (ext = 'bmp') or
-     (ext = 'svg') or (ext = 'gif') or (ext = 'webp') or (ext = 'ico') then
-    Result := 'file-image'
-  else if (ext = 'pas') or (ext = 'pp') or (ext = 'c') or (ext = 'h') or
-          (ext = 'cpp') or (ext = 'py') or (ext = 'sh') or (ext = 'bash') or
-          (ext = 'json') or (ext = 'xml') or (ext = 'html') or (ext = 'css') or
-          (ext = 'md') or (ext = 'js') or (ext = 'ts') or (ext = 'sql') then
-    Result := 'file-code'
-  else if (ext = 'zip') or (ext = 'tar') or (ext = 'gz') or (ext = 'xz') or
-          (ext = '7z') or (ext = 'bz2') or (ext = 'rar') then
-    Result := 'file-archive'
-  else if ext = 'pdf' then
-    Result := 'file-text'
-  else
-    Result := 'file';
+  Result := GetFileItemIconName(AFileName, AIsDir);
 end;
 
 function TFilePropertiesDialog.GetOwnerName(AUid: cuint): string;

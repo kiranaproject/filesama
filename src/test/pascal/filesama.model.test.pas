@@ -28,6 +28,7 @@ type
     procedure TestSorting();
     procedure TestPathOps();
     procedure TestSearchRecursive();
+    procedure TestIconNameResolution();
   end;
 
 implementation
@@ -189,6 +190,48 @@ begin
   finally
     DeleteFile(FTestDir + '/alpha_dir/nested.txt');
   end;
+end;
+
+procedure TDirectoryModelTest.TestIconNameResolution();
+begin
+  AssertEquals('Folder icon', 'folder', FModel.GetIconName('my_dir', True));
+  AssertEquals('Directory icon helper', 'folder', GetFileItemIconName('some_folder', True));
+
+  // Documents
+  AssertEquals('Plain text icon', 'file-text', FModel.GetIconName('notes.txt', False));
+  AssertEquals('Markdown icon', 'file-text', FModel.GetIconName('README.md', False));
+  AssertEquals('PDF icon', 'file-pdf', FModel.GetIconName('document.pdf', False));
+  AssertEquals('Word docx icon', 'file-document', FModel.GetIconName('report.docx', False));
+  AssertEquals('Word doc icon', 'file-document', FModel.GetIconName('old.doc', False));
+  AssertEquals('Spreadsheet xlsx icon', 'file-spreadsheet', FModel.GetIconName('budget.xlsx', False));
+  AssertEquals('Spreadsheet csv icon', 'file-spreadsheet', FModel.GetIconName('data.csv', False));
+  AssertEquals('Presentation pptx icon', 'file-presentation', FModel.GetIconName('deck.pptx', False));
+
+  // Media
+  AssertEquals('Image png icon', 'file-image', FModel.GetIconName('photo.png', False));
+  AssertEquals('Image jpg icon', 'file-image', FModel.GetIconName('avatar.jpeg', False));
+  AssertEquals('Image svg icon', 'file-image', FModel.GetIconName('logo.svg', False));
+  AssertEquals('Audio mp3 icon', 'file-audio', FModel.GetIconName('song.mp3', False));
+  AssertEquals('Audio flac icon', 'file-audio', FModel.GetIconName('track.flac', False));
+  AssertEquals('Video mp4 icon', 'file-video', FModel.GetIconName('movie.mp4', False));
+  AssertEquals('Video mkv icon', 'file-video', FModel.GetIconName('clip.mkv', False));
+
+  // Code & Archives
+  AssertEquals('Pascal code icon', 'file-code', FModel.GetIconName('program.pas', False));
+  AssertEquals('C++ code icon', 'file-code', FModel.GetIconName('main.cpp', False));
+  AssertEquals('JSON code icon', 'file-code', FModel.GetIconName('package.json', False));
+  AssertEquals('Zip archive icon', 'file-archive', FModel.GetIconName('backup.zip', False));
+  AssertEquals('Tar archive icon', 'file-archive', FModel.GetIconName('archive.tar.gz', False));
+
+  // System & Misc
+  AssertEquals('Debian package icon', 'file-package', FModel.GetIconName('app.deb', False));
+  AssertEquals('Executable script icon', 'file-executable', FModel.GetIconName('install.sh', False));
+  AssertEquals('Executable binary icon', 'file-executable', FModel.GetIconName('app.exe', False));
+  AssertEquals('Font ttf icon', 'file-font', FModel.GetIconName('Inter.ttf', False));
+  AssertEquals('Disk image iso icon', 'file-disk-image', FModel.GetIconName('ubuntu.iso', False));
+
+  // Fallback
+  AssertEquals('Unknown extension fallback', 'file', FModel.GetIconName('unknown.xyz123', False));
 end;
 
 initialization

@@ -9,7 +9,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  ftpas, ftpas.api, ftpas.types, ftpas.app, ftpas.widget, ftpas.controls,
+  ftpas, ftpas.api, ftpas.types, ftpas.app, ftpas.canvas, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.menus, ftpas.views,
   FileSama.Model, FileSama.Ops, FileSama.Window;
 
@@ -33,6 +33,7 @@ type
     procedure TestMultiSelectAndSelectionShortcuts();
     procedure TestMultiItemOperations();
     procedure TestAsyncPasteOperations();
+    procedure TestDynamicIconCaching();
   end;
 
 implementation
@@ -477,6 +478,40 @@ begin
     (Pos('Processing', FWindow.StatusText.Text) > 0) or
     (Pos('Operation completed', FWindow.StatusText.Text) > 0) or
     (Pos('Pasted', FWindow.StatusText.Text) > 0));
+end;
+
+procedure TFileWindowTest.TestDynamicIconCaching();
+var
+  bmp16, bmp48, bmpCached: TFtBitmap;
+begin
+  AssertNotNull('Window instance exists', FWindow);
+
+  // 1. Check folder icon retrieval and caching
+  bmp16 := FWindow.GetFileIcon(True, 'some_folder', False);
+  AssertNotNull('Folder 16px bitmap not nil', bmp16);
+  AssertEquals('Folder 16px width', 16, bmp16.Width);
+  AssertEquals('Folder 16px height', 16, bmp16.Height);
+
+  // Second call must return identical cached instance
+  bmpCached := FWindow.GetFileIcon(True, 'another_folder', False);
+  AssertSame('Cached folder 16px instance reused', bmp16, bmpCached);
+
+  // 2. Check grid size 48px
+  bmp48 := FWindow.GetFileIcon(True, 'some_folder', True);
+  AssertNotNull('Folder 48px bitmap not nil', bmp48);
+  AssertEquals('Folder 48px width', 48, bmp48.Width);
+  AssertEquals('Folder 48px height', 48, bmp48.Height);
+
+  // 3. Check document and media file type icons
+  AssertNotNull('PDF 16px icon not nil', FWindow.GetFileIcon(False, 'report.pdf', False));
+  AssertNotNull('Audio 48px icon not nil', FWindow.GetFileIcon(False, 'song.mp3', True));
+  AssertNotNull('Video 16px icon not nil', FWindow.GetFileIcon(False, 'clip.mp4', False));
+  AssertNotNull('Spreadsheet 48px icon not nil', FWindow.GetFileIcon(False, 'data.xlsx', True));
+  AssertNotNull('Presentation 16px icon not nil', FWindow.GetFileIcon(False, 'deck.pptx', False));
+  AssertNotNull('Package 16px icon not nil', FWindow.GetFileIcon(False, 'app.deb', False));
+  AssertNotNull('Executable 16px icon not nil', FWindow.GetFileIcon(False, 'run.sh', False));
+  AssertNotNull('Font 16px icon not nil', FWindow.GetFileIcon(False, 'font.ttf', False));
+  AssertNotNull('Disk image 48px icon not nil', FWindow.GetFileIcon(False, 'os.iso', True));
 end;
 
 initialization

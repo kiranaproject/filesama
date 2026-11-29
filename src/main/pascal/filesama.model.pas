@@ -25,6 +25,7 @@ type
     ModTimeFormatted: string;
     Permissions: string;
     IsHidden: Boolean;
+    IconName: string;
   end;
 
   TDirectoryModel = class
@@ -52,6 +53,7 @@ type
     function FormatFileSize(Bytes: Int64): string;
     function DetectMimeType(const AFileName: string; AIsDir: Boolean): string;
     function GetTypeDescription(const AFileName: string; AIsDir: Boolean): string;
+    function GetIconName(const AFileName: string; AIsDir: Boolean): string;
 
     property CurrentPath: string read FCurrentPath write FCurrentPath;
     property Count: Integer read GetCount;
@@ -60,6 +62,8 @@ type
     property SortColumn: Integer read FSortColumn write FSortColumn;
     property SortAscending: Boolean read FSortAscending write FSortAscending;
   end;
+
+function GetFileItemIconName(const AFileName: string; AIsDir: Boolean): string;
 
 implementation
 
@@ -144,6 +148,114 @@ begin
   Result := res;
 end;
 
+function GetFileItemIconName(const AFileName: string; AIsDir: Boolean): string;
+var
+  ext: string;
+begin
+  if AIsDir then Exit('folder');
+
+  ext := LowerCase(ExtractFileExt(AFileName));
+  if (ext <> '') and (ext[1] = '.') then
+    Delete(ext, 1, 1);
+
+  // 1. Image
+  if (ext = 'png') or (ext = 'jpg') or (ext = 'jpeg') or (ext = 'bmp') or
+     (ext = 'svg') or (ext = 'gif') or (ext = 'webp') or (ext = 'ico') or
+     (ext = 'tiff') or (ext = 'tif') or (ext = 'avif') or (ext = 'heic') or
+     (ext = 'raw') or (ext = 'cr2') or (ext = 'nef') or (ext = 'psd') then
+    Exit('file-image');
+
+  // 2. PDF
+  if ext = 'pdf' then
+    Exit('file-pdf');
+
+  // 3. Plain Text & Markdown
+  if (ext = 'txt') or (ext = 'md') or (ext = 'markdown') or (ext = 'rst') or
+     (ext = 'log') or (ext = 'nfo') or (ext = 'tex') or (ext = 'me') or
+     (ext = 'man') or (ext = '1') or (ext = 'asc') then
+    Exit('file-text');
+
+  // 4. Word Documents
+  if (ext = 'doc') or (ext = 'docx') or (ext = 'odt') or (ext = 'rtf') or
+     (ext = 'pages') or (ext = 'wps') or (ext = 'wpd') or (ext = 'dot') or
+     (ext = 'dotx') then
+    Exit('file-document');
+
+  // 5. Spreadsheets
+  if (ext = 'xls') or (ext = 'xlsx') or (ext = 'ods') or (ext = 'csv') or
+     (ext = 'tsv') or (ext = 'numbers') or (ext = 'xlt') or (ext = 'xltx') or
+     (ext = 'xlsm') then
+    Exit('file-spreadsheet');
+
+  // 6. Presentations
+  if (ext = 'ppt') or (ext = 'pptx') or (ext = 'odp') or (ext = 'key') or
+     (ext = 'pot') or (ext = 'potx') or (ext = 'pps') or (ext = 'ppsx') then
+    Exit('file-presentation');
+
+  // 7. Source Code & Data Formats
+  if (ext = 'pas') or (ext = 'pp') or (ext = 'inc') or (ext = 'lpr') or
+     (ext = 'c') or (ext = 'h') or (ext = 'cpp') or (ext = 'hpp') or
+     (ext = 'cc') or (ext = 'cxx') or (ext = 'rs') or (ext = 'go') or
+     (ext = 'py') or (ext = 'pyw') or (ext = 'java') or (ext = 'kt') or
+     (ext = 'cs') or (ext = 'swift') or (ext = 'lua') or (ext = 'pl') or
+     (ext = 'pm') or (ext = 'php') or (ext = 'rb') or (ext = 'js') or
+     (ext = 'mjs') or (ext = 'cjs') or (ext = 'ts') or (ext = 'tsx') or
+     (ext = 'jsx') or (ext = 'html') or (ext = 'htm') or (ext = 'xhtml') or
+     (ext = 'css') or (ext = 'scss') or (ext = 'sass') or (ext = 'less') or
+     (ext = 'xml') or (ext = 'json') or (ext = 'yaml') or (ext = 'yml') or
+     (ext = 'toml') or (ext = 'sql') or (ext = 'ftml') or (ext = 'graphql') or
+     (ext = 'asm') or (ext = 's') or (ext = 'diff') or (ext = 'patch') then
+    Exit('file-code');
+
+  // 8. Audio
+  if (ext = 'mp3') or (ext = 'wav') or (ext = 'flac') or (ext = 'ogg') or
+     (ext = 'm4a') or (ext = 'aac') or (ext = 'wma') or (ext = 'opus') or
+     (ext = 'aiff') or (ext = 'aif') or (ext = 'mid') or (ext = 'midi') then
+    Exit('file-audio');
+
+  // 9. Video
+  if (ext = 'mp4') or (ext = 'mkv') or (ext = 'avi') or (ext = 'mov') or
+     (ext = 'wmv') or (ext = 'flv') or (ext = 'webm') or (ext = 'm4v') or
+     (ext = 'mpg') or (ext = 'mpeg') or (ext = '3gp') or (ext = 'ogv') then
+    Exit('file-video');
+
+  // 10. Archives
+  if (ext = 'zip') or (ext = 'tar') or (ext = 'gz') or (ext = 'bz2') or
+     (ext = 'xz') or (ext = '7z') or (ext = 'rar') or (ext = 'zst') or
+     (ext = 'tgz') or (ext = 'tbz2') or (ext = 'txz') or (ext = 'cab') or
+     (ext = 'cpio') or (ext = 'ar') or (ext = 'z') then
+    Exit('file-archive');
+
+  // 11. Packages & Installers
+  if (ext = 'deb') or (ext = 'rpm') or (ext = 'apk') or (ext = 'flatpakref') or
+     (ext = 'flatpak') or (ext = 'snap') or (ext = 'pkg') or (ext = 'msi') then
+    Exit('file-package');
+
+  // 12. Executables & Scripts
+  if (ext = 'sh') or (ext = 'bash') or (ext = 'zsh') or (ext = 'exe') or
+     (ext = 'bin') or (ext = 'elf') or (ext = 'appimage') or (ext = 'run') or
+     (ext = 'out') or (ext = 'cmd') or (ext = 'bat') or (ext = 'com') then
+    Exit('file-executable');
+
+  // 13. Fonts
+  if (ext = 'ttf') or (ext = 'otf') or (ext = 'woff') or (ext = 'woff2') or
+     (ext = 'ttc') or (ext = 'fon') or (ext = 'eot') then
+    Exit('file-font');
+
+  // 14. Disk Images
+  if (ext = 'iso') or (ext = 'img') or (ext = 'dmg') or (ext = 'qcow2') or
+     (ext = 'vdi') or (ext = 'vmdk') then
+    Exit('file-disk-image');
+
+  // Default fallback
+  Result := 'file';
+end;
+
+function TDirectoryModel.GetIconName(const AFileName: string; AIsDir: Boolean): string;
+begin
+  Result := GetFileItemIconName(AFileName, AIsDir);
+end;
+
 function TDirectoryModel.DetectMimeType(const AFileName: string; AIsDir: Boolean): string;
 var
   ext: string;
@@ -160,7 +272,7 @@ begin
     Result := 'text/x-c'
   else if (ext = '.ftml') or (ext = '.xml') or (ext = '.html') or (ext = '.htm') then
     Result := 'text/html'
-  else if (ext = '.json') or (ext = '.js') then
+  else if (ext = '.json') or (ext = '.js') or (ext = '.ts') then
     Result := 'application/json'
   else if (ext = '.png') then
     Result := 'image/png'
@@ -170,12 +282,60 @@ begin
     Result := 'image/svg+xml'
   else if (ext = '.gif') then
     Result := 'image/gif'
+  else if (ext = '.webp') then
+    Result := 'image/webp'
   else if (ext = '.pdf') then
     Result := 'application/pdf'
-  else if (ext = '.tar') or (ext = '.gz') or (ext = '.zip') or (ext = '.xz') then
+  else if (ext = '.doc') or (ext = '.docx') then
+    Result := 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  else if (ext = '.odt') or (ext = '.rtf') then
+    Result := 'application/vnd.oasis.opendocument.text'
+  else if (ext = '.xls') or (ext = '.xlsx') then
+    Result := 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  else if (ext = '.ods') then
+    Result := 'application/vnd.oasis.opendocument.spreadsheet'
+  else if (ext = '.csv') then
+    Result := 'text/csv'
+  else if (ext = '.tsv') then
+    Result := 'text/tab-separated-values'
+  else if (ext = '.ppt') or (ext = '.pptx') then
+    Result := 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+  else if (ext = '.odp') then
+    Result := 'application/vnd.oasis.opendocument.presentation'
+  else if (ext = '.mp3') then
+    Result := 'audio/mpeg'
+  else if (ext = '.wav') then
+    Result := 'audio/wav'
+  else if (ext = '.flac') then
+    Result := 'audio/flac'
+  else if (ext = '.ogg') or (ext = '.opus') then
+    Result := 'audio/ogg'
+  else if (ext = '.m4a') or (ext = '.aac') then
+    Result := 'audio/aac'
+  else if (ext = '.mp4') then
+    Result := 'video/mp4'
+  else if (ext = '.mkv') then
+    Result := 'video/x-matroska'
+  else if (ext = '.avi') then
+    Result := 'video/x-msvideo'
+  else if (ext = '.mov') then
+    Result := 'video/quicktime'
+  else if (ext = '.webm') then
+    Result := 'video/webm'
+  else if (ext = '.tar') or (ext = '.gz') or (ext = '.zip') or (ext = '.xz') or (ext = '.7z') or (ext = '.bz2') then
     Result := 'application/zip'
-  else if (ext = '.sh') or (ext = '.bash') then
+  else if (ext = '.deb') then
+    Result := 'application/vnd.debian.binary-package'
+  else if (ext = '.rpm') then
+    Result := 'application/x-rpm'
+  else if (ext = '.sh') or (ext = '.bash') or (ext = '.zsh') then
     Result := 'application/x-shellscript'
+  else if (ext = '.ttf') or (ext = '.otf') then
+    Result := 'font/ttf'
+  else if (ext = '.woff') or (ext = '.woff2') then
+    Result := 'font/woff'
+  else if (ext = '.iso') or (ext = '.img') then
+    Result := 'application/x-iso9660-image'
   else
     Result := 'application/octet-stream';
 end;
@@ -196,28 +356,58 @@ begin
     Result := 'Pascal Source'
   else if (ext = '.c') or (ext = '.h') then
     Result := 'C Source'
+  else if (ext = '.cpp') or (ext = '.hpp') or (ext = '.cc') then
+    Result := 'C++ Source'
+  else if (ext = '.rs') then
+    Result := 'Rust Source'
+  else if (ext = '.py') then
+    Result := 'Python Script'
   else if (ext = '.ftml') then
     Result := 'Floria Markup'
   else if (ext = '.xml') then
     Result := 'XML Document'
   else if (ext = '.html') or (ext = '.htm') then
     Result := 'HTML Document'
+  else if (ext = '.css') then
+    Result := 'CSS Stylesheet'
   else if (ext = '.json') then
     Result := 'JSON Document'
-  else if (ext = '.js') then
-    Result := 'JavaScript File'
+  else if (ext = '.js') or (ext = '.ts') then
+    Result := 'JavaScript/TypeScript File'
   else if (ext = '.png') then
     Result := 'PNG Image'
   else if (ext = '.jpg') or (ext = '.jpeg') then
     Result := 'JPEG Image'
   else if (ext = '.svg') then
     Result := 'SVG Vector Image'
+  else if (ext = '.webp') then
+    Result := 'WebP Image'
+  else if (ext = '.gif') then
+    Result := 'GIF Image'
   else if (ext = '.pdf') then
     Result := 'PDF Document'
-  else if (ext = '.zip') or (ext = '.tar') or (ext = '.gz') or (ext = '.xz') then
+  else if (ext = '.doc') or (ext = '.docx') or (ext = '.odt') or (ext = '.rtf') then
+    Result := 'Word Document'
+  else if (ext = '.xls') or (ext = '.xlsx') or (ext = '.ods') or (ext = '.csv') or (ext = '.tsv') then
+    Result := 'Spreadsheet'
+  else if (ext = '.ppt') or (ext = '.pptx') or (ext = '.odp') or (ext = '.key') then
+    Result := 'Presentation'
+  else if (ext = '.mp3') or (ext = '.wav') or (ext = '.flac') or (ext = '.ogg') or (ext = '.m4a') or (ext = '.aac') then
+    Result := 'Audio Track'
+  else if (ext = '.mp4') or (ext = '.mkv') or (ext = '.avi') or (ext = '.mov') or (ext = '.webm') or (ext = '.wmv') then
+    Result := 'Video Clip'
+  else if (ext = '.zip') or (ext = '.tar') or (ext = '.gz') or (ext = '.xz') or (ext = '.7z') or (ext = '.bz2') then
     Result := 'Archive'
-  else if (ext = '.sh') or (ext = '.bash') then
+  else if (ext = '.deb') or (ext = '.rpm') or (ext = '.apk') or (ext = '.pkg') then
+    Result := 'Software Package'
+  else if (ext = '.sh') or (ext = '.bash') or (ext = '.zsh') then
     Result := 'Shell Script'
+  else if (ext = '.exe') or (ext = '.bin') or (ext = '.elf') or (ext = '.appimage') then
+    Result := 'Executable Program'
+  else if (ext = '.ttf') or (ext = '.otf') or (ext = '.woff') or (ext = '.woff2') then
+    Result := 'Font File'
+  else if (ext = '.iso') or (ext = '.img') or (ext = '.dmg') then
+    Result := 'Disk Image'
   else if (ext = '.so') then
     Result := 'Shared Library'
   else
@@ -281,6 +471,7 @@ begin
             item.ModTimeFormatted := FormatDateTime('yyyy-mm-dd hh:nn', item.ModTime);
             item.MimeType := DetectMimeType(sr.Name, item.IsDirectory);
             item.TypeDescription := GetTypeDescription(sr.Name, item.IsDirectory);
+            item.IconName := GetFileItemIconName(sr.Name, item.IsDirectory);
 
             if item.IsDirectory then
               item.SizeFormatted := '--'
@@ -352,6 +543,7 @@ var
             item.ModTimeFormatted := FormatDateTime('yyyy-mm-dd hh:nn', item.ModTime);
             item.MimeType := DetectMimeType(sr.Name, item.IsDirectory);
             item.TypeDescription := GetTypeDescription(sr.Name, item.IsDirectory);
+            item.IconName := GetFileItemIconName(sr.Name, item.IsDirectory);
 
             if item.IsDirectory then
               item.SizeFormatted := '--'

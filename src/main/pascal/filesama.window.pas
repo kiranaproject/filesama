@@ -44,17 +44,8 @@ type
     FBtnViewMode   : TFtButton;
     FContextMenu   : TFtPopupMenu;
 
-    { File icon bitmaps (16px for table, 48px for grid) }
-    FIconFolder16    : TFtBitmap;
-    FIconFile16      : TFtBitmap;
-    FIconImage16     : TFtBitmap;
-    FIconCode16      : TFtBitmap;
-    FIconArchive16   : TFtBitmap;
-    FIconFolder48    : TFtBitmap;
-    FIconFile48      : TFtBitmap;
-    FIconImage48     : TFtBitmap;
-    FIconCode48      : TFtBitmap;
-    FIconArchive48   : TFtBitmap;
+    { Dynamic icon bitmap cache }
+    FIconCache       : TStringList;
     FIconHome        : TFtBitmap;
     FIconDesktop     : TFtBitmap;
     FIconDocuments   : TFtBitmap;
@@ -70,9 +61,8 @@ type
     function  GetCurrentPath(): string;
     procedure InitIcons();
     procedure FreeIcons();
+    function  GetCachedIcon(const AIconName: string; ASize: Integer): TFtBitmap;
     procedure SetupPlacesTree();
-    function  GetFileIcon(AIsDirectory: Boolean; const AFileName: string; AGrid: Boolean = False): TFtBitmap;
-    function  GetFileIconName(AIsDirectory: Boolean; const AFileName: string): string;
     function  GetSelectedItem(out AItem: TFileItem): Boolean;
     function  PromptRename(const ACurrentName: string; out ANewName: string): Boolean;
     procedure SetViewMode(AMode: TFileSamaViewMode);
@@ -139,6 +129,9 @@ type
     procedure MenuPaste(Sender: TFtMenuItem);
     procedure MenuDelete(Sender: TFtMenuItem);
     procedure MenuDeletePermanent(Sender: TFtMenuItem);
+
+    function  GetFileIcon(AIsDirectory: Boolean; const AFileName: string; AGrid: Boolean = False): TFtBitmap;
+    function  GetFileIconName(AIsDirectory: Boolean; const AFileName: string): string;
 
     property Model: TDirectoryModel read FModel;
     property CurrentPath: string read GetCurrentPath;
@@ -236,19 +229,14 @@ procedure TFileSamaWindow.InitIcons();
 var
   isDark: Boolean;
 begin
+  if FIconCache = nil then
+  begin
+    FIconCache := TStringList.Create();
+    FIconCache.Sorted := True;
+    FIconCache.Duplicates := dupIgnore;
+  end;
+
   isDark := FtApp().DarkMode;
-  FIconFolder16  := FtApp().GetIconBitmap('folder', 16, 16, isDark);
-  FIconFile16    := FtApp().GetIconBitmap('file', 16, 16, isDark);
-  FIconImage16   := FtApp().GetIconBitmap('file-image', 16, 16, isDark);
-  FIconCode16    := FtApp().GetIconBitmap('file-code', 16, 16, isDark);
-  FIconArchive16 := FtApp().GetIconBitmap('file-archive', 16, 16, isDark);
-
-  FIconFolder48  := FtApp().GetIconBitmap('folder', 48, 48, isDark);
-  FIconFile48    := FtApp().GetIconBitmap('file', 48, 48, isDark);
-  FIconImage48   := FtApp().GetIconBitmap('file-image', 48, 48, isDark);
-  FIconCode48    := FtApp().GetIconBitmap('file-code', 48, 48, isDark);
-  FIconArchive48 := FtApp().GetIconBitmap('file-archive', 48, 48, isDark);
-
   FIconHome      := FtApp().GetIconBitmap('outline-home', 16, 16, isDark);
   FIconDesktop   := FtApp().GetIconBitmap('outline-desktop', 16, 16, isDark);
   FIconDocuments := FtApp().GetIconBitmap('outline-documents', 16, 16, isDark);
@@ -262,17 +250,17 @@ begin
 end;
 
 procedure TFileSamaWindow.FreeIcons();
+var
+  i: Integer;
 begin
-  FreeAndNil(FIconFolder16);
-  FreeAndNil(FIconFile16);
-  FreeAndNil(FIconImage16);
-  FreeAndNil(FIconCode16);
-  FreeAndNil(FIconArchive16);
-  FreeAndNil(FIconFolder48);
-  FreeAndNil(FIconFile48);
-  FreeAndNil(FIconImage48);
-  FreeAndNil(FIconCode48);
-  FreeAndNil(FIconArchive48);
+  if FIconCache <> nil then
+  begin
+    for i := 0 to FIconCache.Count - 1 do
+      if Assigned(FIconCache.Objects[i]) then
+        TFtBitmap(FIconCache.Objects[i]).Free();
+    FreeAndNil(FIconCache);
+  end;
+
   FreeAndNil(FIconHome);
   FreeAndNil(FIconDesktop);
   FreeAndNil(FIconDocuments);
@@ -285,63 +273,48 @@ begin
   FreeAndNil(FIconBookmark);
 end;
 
-function TFileSamaWindow.GetFileIcon(AIsDirectory: Boolean; const AFileName: string; AGrid: Boolean = False): TFtBitmap;
+function TFileSamaWindow.GetCachedIcon(const AIconName: string; ASize: Integer): TFtBitmap;
 var
-  ext: string;
+  key: string;
+  idx: Integer;
+  bmp: TFtBitmap;
 begin
-  if AIsDirectory then
+  if FIconCache = nil then
   begin
-    if AGrid then Exit(FIconFolder48) else Exit(FIconFolder16);
+    FIconCache := TStringList.Create();
+    FIconCache.Sorted := True;
+    FIconCache.Duplicates := dupIgnore;
   end;
 
-  ext := LowerCase(ExtractFileExt(AFileName));
-  if (ext <> '') and (ext[1] = '.') then
-    Delete(ext, 1, 1);
-  if (ext = 'png') or (ext = 'jpg') or (ext = 'jpeg') or (ext = 'bmp') or
-     (ext = 'svg') or (ext = 'gif') or (ext = 'webp') or (ext = 'ico') then
-  begin
-    if AGrid then Result := FIconImage48 else Result := FIconImage16;
-  end
-  else if (ext = 'pas') or (ext = 'pp') or (ext = 'c') or (ext = 'h') or
-          (ext = 'cpp') or (ext = 'py') or (ext = 'sh') or (ext = 'bash') or
-          (ext = 'json') or (ext = 'xml') or (ext = 'html') or (ext = 'css') or
-          (ext = 'md') or (ext = 'js') or (ext = 'ts') or (ext = 'sql') then
-  begin
-    if AGrid then Result := FIconCode48 else Result := FIconCode16;
-  end
-  else if (ext = 'zip') or (ext = 'tar') or (ext = 'gz') or (ext = 'xz') or
-          (ext = '7z') or (ext = 'bz2') or (ext = 'rar') then
-  begin
-    if AGrid then Result := FIconArchive48 else Result := FIconArchive16;
-  end
-  else
-  begin
-    if AGrid then Result := FIconFile48 else Result := FIconFile16;
-  end;
+  key := Format('%s@%d', [AIconName, ASize]);
+  idx := FIconCache.IndexOf(key);
+  if idx >= 0 then
+    Exit(TFtBitmap(FIconCache.Objects[idx]));
+
+  bmp := FtApp().GetIconBitmap(AIconName, ASize, ASize, FtApp().DarkMode);
+  if bmp = nil then
+    bmp := FtApp().GetIconBitmap('file', ASize, ASize, FtApp().DarkMode);
+
+  FIconCache.AddObject(key, bmp);
+  Result := bmp;
+end;
+
+function TFileSamaWindow.GetFileIcon(AIsDirectory: Boolean; const AFileName: string; AGrid: Boolean = False): TFtBitmap;
+var
+  sz: Integer;
+  iconName: string;
+begin
+  if AGrid then sz := 48 else sz := 16;
+  iconName := GetFileIconName(AIsDirectory, AFileName);
+  Result := GetCachedIcon(iconName, sz);
 end;
 
 function TFileSamaWindow.GetFileIconName(AIsDirectory: Boolean; const AFileName: string): string;
-var
-  ext: string;
 begin
-  if AIsDirectory then Exit('folder');
-
-  ext := LowerCase(ExtractFileExt(AFileName));
-  if (ext <> '') and (ext[1] = '.') then
-    Delete(ext, 1, 1);
-  if (ext = 'png') or (ext = 'jpg') or (ext = 'jpeg') or (ext = 'bmp') or
-     (ext = 'svg') or (ext = 'gif') or (ext = 'webp') or (ext = 'ico') then
-    Result := 'file-image'
-  else if (ext = 'pas') or (ext = 'pp') or (ext = 'c') or (ext = 'h') or
-          (ext = 'cpp') or (ext = 'py') or (ext = 'sh') or (ext = 'bash') or
-          (ext = 'json') or (ext = 'xml') or (ext = 'html') or (ext = 'css') or
-          (ext = 'md') or (ext = 'js') or (ext = 'ts') or (ext = 'sql') then
-    Result := 'file-code'
-  else if (ext = 'zip') or (ext = 'tar') or (ext = 'gz') or (ext = 'xz') or
-          (ext = '7z') or (ext = 'bz2') or (ext = 'rar') then
-    Result := 'file-archive'
+  if FModel <> nil then
+    Result := FModel.GetIconName(AFileName, AIsDirectory)
   else
-    Result := 'file';
+    Result := GetFileItemIconName(AFileName, AIsDirectory);
 end;
 
 procedure TFileSamaWindow.SetupPlacesTree();
