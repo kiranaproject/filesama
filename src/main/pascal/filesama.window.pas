@@ -1448,10 +1448,26 @@ begin
     Exit;
   end;
 
+  // If path bar is in edit mode, let it handle text editing
+  if (FPathBar <> nil) and (FPathBar.Mode = ftpbmEdit) then
+    Exit;
+
   mods := FtApp().GetKeyboardModifiers();
   hasCtrl := (mods and FT_KEY_MOD_CONTROL) <> 0;
   hasShift := (mods and FT_KEY_MOD_SHIFT) <> 0;
   hasAlt := (mods and FT_KEY_MOD_ALT) <> 0;
+
+  // BackSpace ($FF08): Return to previous path (or parent directory when at start of history)
+  if (AKey = $FF08) and not hasCtrl and not hasAlt then
+  begin
+    if hasShift then
+      ActionForward(nil)
+    else if FHistoryIndex > 0 then
+      ActionBack(nil)
+    else
+      ActionUp(nil);
+    Exit;
+  end;
 
   // Escape: clear selection and restore directory summary
   if AKey = $FF1B then

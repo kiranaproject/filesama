@@ -27,6 +27,7 @@ type
     procedure TestWindowCreationAndFTMLResolution();
     procedure TestInitialNavigation();
     procedure TestNavigationHistoryStack();
+    procedure TestBackspaceNavigationShortcut();
     procedure TestSearchFilter();
     procedure TestResizeWidgetBounds();
     procedure TestViewModeSwitching();
@@ -133,6 +134,34 @@ begin
   FWindow.ActionForward(nil);
   AssertEquals('History index incremented to 1', 1, FWindow.HistoryIndex);
   AssertEquals('CurrentPath moved forward to subfolder', subDir, FWindow.CurrentPath);
+end;
+
+procedure TFileWindowTest.TestBackspaceNavigationShortcut();
+var
+  subDir, parentDir: string;
+begin
+  subDir := FTestDir + '/subfolder_alpha';
+  parentDir := ExtractFilePath(ExcludeTrailingPathDelimiter(FTestDir));
+  if (parentDir <> '/') and (Length(parentDir) > 1) and (parentDir[Length(parentDir)] = '/') then
+    Delete(parentDir, Length(parentDir), 1);
+
+  // Navigate to subfolder
+  FWindow.NavigateTo(subDir, True);
+  AssertEquals('Navigated to subDir', subDir, FWindow.CurrentPath);
+  AssertEquals('History index is 1', 1, FWindow.HistoryIndex);
+
+  // Press Backspace ($FF08): should navigate back to FTestDir
+  FWindow.HandleWindowKey(FWindow, $FF08, True);
+  AssertEquals('Backspace returned to FTestDir', FTestDir, FWindow.CurrentPath);
+  AssertEquals('History index is 0', 0, FWindow.HistoryIndex);
+
+  // Press Backspace again at start of history: should navigate up to parentDir
+  FWindow.HandleWindowKey(FWindow, $FF08, True);
+  AssertEquals('Backspace at history root went to parentDir', parentDir, FWindow.CurrentPath);
+
+  // Key up should be ignored
+  FWindow.HandleWindowKey(FWindow, $FF08, False);
+  AssertEquals('KeyUp did not change path', parentDir, FWindow.CurrentPath);
 end;
 
 procedure TFileWindowTest.TestSearchFilter();
