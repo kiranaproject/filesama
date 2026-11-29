@@ -33,7 +33,7 @@ type
   private
     FService      : TThumbnailService;
     FCurrentItem  : TThumbnailWorkItem;
-    FResultBmp    : TFtBitmap;
+    FDeliverImg   : TFloriaImage;
     FDeliverPath  : string;
     procedure DoDeliver();
   protected
@@ -121,19 +121,16 @@ begin
 end;
 
 procedure TThumbnailWorkerThread.DoDeliver();
+var
+  bmp: TFtBitmap;
 begin
-  if (FResultBmp <> nil) and (FService <> nil) and not FService.ShuttingDown then
+  if (FDeliverImg <> nil) and (FService <> nil) and not FService.ShuttingDown then
   begin
     if (FCurrentItem <> nil) and (FCurrentItem.GenerationId = FService.GenerationId) then
     begin
-      FService.PutCachedBitmap(FService.MakeCacheKey(FCurrentItem.FilePath, FCurrentItem.TargetPixels, FCurrentItem.MTime), FResultBmp);
-      FService.NotifyListeners(FDeliverPath, FResultBmp);
-    end
-    else
-    begin
-      // Stale generation, discard bitmap
-      FResultBmp.Free();
-      FResultBmp := nil;
+      bmp := TFtBitmap.CreateFromBGRA(FDeliverImg.PixelBuffer, FDeliverImg.Width, FDeliverImg.Height);
+      FService.PutCachedBitmap(FService.MakeCacheKey(FCurrentItem.FilePath, FCurrentItem.TargetPixels, FCurrentItem.MTime), bmp);
+      FService.NotifyListeners(FDeliverPath, bmp);
     end;
   end;
 end;
@@ -155,7 +152,7 @@ begin
     end;
 
     FCurrentItem := item;
-    FResultBmp := nil;
+    FDeliverImg := nil;
     FDeliverPath := item.FilePath;
 
     try
@@ -170,8 +167,9 @@ begin
           try
             if (item.GenerationId = FService.GenerationId) and not FService.ShuttingDown then
             begin
-              FResultBmp := TFtBitmap.CreateFromBGRA(rawImg.PixelBuffer, rawImg.Width, rawImg.Height);
+              FDeliverImg := rawImg;
               Synchronize(@DoDeliver);
+              FDeliverImg := nil;
             end;
           finally
             rawImg.Free();

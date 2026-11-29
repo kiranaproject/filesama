@@ -156,6 +156,7 @@ implementation
 
 procedure WindowOpsTimerCallback(UserData: Pointer); cdecl;
 begin
+  CheckSynchronize(0);
   if UserData <> nil then
     TFileSamaWindow(UserData).PollOpsMessages();
 end;
@@ -180,7 +181,7 @@ begin
   FOpsClient := TFileOpsIpcClient.Create();
   FOpsClient.Connect();
   if Assigned(ft_set_timer) then
-    ft_set_timer(250, @WindowOpsTimerCallback, Self);
+    ft_set_timer(30, @WindowOpsTimerCallback, Self);
 
   InitIcons();
   SetupUI();
@@ -746,7 +747,8 @@ begin
     begin
       if FModel.Items[modelIdx].FullPath = AFilePath then
       begin
-        FFileGrid.Icons[i] := ABitmap;
+        if (i >= 0) and (i < FFileGrid.ItemCount) then
+          FFileGrid.Icons[i] := ABitmap;
         Break;
       end;
     end;
