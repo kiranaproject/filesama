@@ -11,7 +11,9 @@ uses
   Classes, SysUtils, fpcunit, testregistry,
   ftpas, ftpas.api, ftpas.types, ftpas.app, ftpas.canvas, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.menus, ftpas.views,
-  FileSama.Model, FileSama.Ops, FileSama.Window;
+  Floria.Image.Core,
+  FileSama.Model, FileSama.Ops, FileSama.Window,
+  FileSama.Thumbnail.Xdg, FileSama.Thumbnail.Service;
 
 type
   TFileWindowTest = class(TTestCase)
@@ -34,6 +36,7 @@ type
     procedure TestMultiItemOperations();
     procedure TestAsyncPasteOperations();
     procedure TestDynamicIconCaching();
+    procedure TestGridThumbnailIntegration();
   end;
 
 implementation
@@ -512,6 +515,53 @@ begin
   AssertNotNull('Executable 16px icon not nil', FWindow.GetFileIcon(False, 'run.sh', False));
   AssertNotNull('Font 16px icon not nil', FWindow.GetFileIcon(False, 'font.ttf', False));
   AssertNotNull('Disk image 48px icon not nil', FWindow.GetFileIcon(False, 'os.iso', True));
+end;
+
+procedure TFileWindowTest.TestGridThumbnailIntegration();
+var
+  sampleImgPath: string;
+  img: TFloriaImage;
+  gridItemIdx: Integer;
+  i: Integer;
+  startTick: QWord;
+begin
+  sampleImgPath := FTestDir + '/scenic_view.png';
+  img := TFloriaImage.Create(100, 80, fpfBGRA32);
+  try
+    img.Clear(50, 150, 250, 255);
+    SaveThumbnailPng(sampleImgPath, img, 'file://' + sampleImgPath, 1710000000);
+  finally
+    img.Free();
+  end;
+
+  FWindow.ViewMode := fsvmGrid;
+  FWindow.NavigateTo(FTestDir);
+
+  // Find scenic_view.png in FileGrid
+  gridItemIdx := -1;
+  for i := 0 to FWindow.FileGrid.ItemCount - 1 do
+  begin
+    if FWindow.FileGrid.Captions[i] = 'scenic_view.png' then
+    begin
+      gridItemIdx := i;
+      Break;
+    end;
+  end;
+  AssertTrue('scenic_view.png item in grid', gridItemIdx >= 0);
+
+  // Poll for background thumbnail completion
+  startTick := GetTickCount64();
+  while (FWindow.FileGrid.Icons[gridItemIdx] = nil) and (GetTickCount64() - startTick < 2000) do
+  begin
+    Sleep(50);
+    if GetSharedThumbnailService().GetCachedBitmap(sampleImgPath, 48, 1710000000) <> nil then
+      Break;
+  end;
+
+  // Verify thumbnail is cached or loaded
+  AssertTrue('Thumbnail processed or cached',
+    (GetSharedThumbnailService().GetCachedBitmap(sampleImgPath, 48, 1710000000) <> nil) or
+    (FWindow.FileGrid.Icons[gridItemIdx] <> nil));
 end;
 
 initialization

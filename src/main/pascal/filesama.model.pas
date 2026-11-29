@@ -23,6 +23,7 @@ type
     TypeDescription: string;
     ModTime: TDateTime;
     ModTimeFormatted: string;
+    MTime: Int64;
     Permissions: string;
     IsHidden: Boolean;
     IconName: string;
@@ -460,12 +461,14 @@ begin
               item.Size := st.st_size;
               item.Permissions := FormatPermissions(st.st_mode);
               item.ModTime := UnixToDateTime(st.st_mtime);
+              item.MTime := st.st_mtime;
             end
             else
             begin
               item.IsSymlink := (sr.Attr and faSymLink) <> 0;
               item.Permissions := 'rw-r--r--';
               item.ModTime := FileDateToDateTime(sr.Time);
+              item.MTime := sr.Time;
             end;
 
             item.ModTimeFormatted := FormatDateTime('yyyy-mm-dd hh:nn', item.ModTime);
@@ -532,12 +535,14 @@ var
               item.Size := st.st_size;
               item.Permissions := FormatPermissions(st.st_mode);
               item.ModTime := UnixToDateTime(st.st_mtime);
+              item.MTime := st.st_mtime;
             end
             else
             begin
               item.IsSymlink := (sr.Attr and faSymLink) <> 0;
               item.Permissions := 'rw-r--r--';
               item.ModTime := FileDateToDateTime(sr.Time);
+              item.MTime := sr.Time;
             end;
 
             item.ModTimeFormatted := FormatDateTime('yyyy-mm-dd hh:nn', item.ModTime);

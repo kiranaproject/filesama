@@ -11,7 +11,8 @@ uses
   Classes, SysUtils,
   ftpas, ftpas.types, ftpas.api, ftpas.app, ftpas.canvas, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.menus, ftpas.views, ftpas.dialogs, ftpas.ftml,
-  FileSama.Model, FileSama.Ops, FileSama.Ops.Ipc, FileSama.Properties;
+  FileSama.Model, FileSama.Ops, FileSama.Ops.Ipc, FileSama.Properties,
+  FileSama.Thumbnail.Service, FileSama.Thumbnail.Generator;
 
 type
   TFileSamaViewMode = (fsvmList, fsvmGrid);
@@ -72,6 +73,7 @@ type
     procedure RefreshTable();
     procedure UpdateStatusBar();
     procedure PollOpsMessages();
+    procedure HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
 
     // Event handlers
     procedure HandlePathNavigate(Sender: TFtPathBar; const Path: string);
@@ -183,6 +185,8 @@ begin
   InitIcons();
   SetupUI();
 
+  GetSharedThumbnailService().RegisterListener(@HandleThumbnailReady);
+
   if AInitialPath <> '' then
     startPath := AInitialPath
   else
@@ -216,6 +220,8 @@ begin
     ft_set_timer(0, nil, nil);
   if FOpsClient <> nil then
     FreeAndNil(FOpsClient);
+
+  GetSharedThumbnailService().UnregisterListener(@HandleThumbnailReady);
 
   if (FPlacesTree <> nil) and (FPlacesTree.Root <> nil) then
     FreeAllNodeData(FPlacesTree.Root);
@@ -642,6 +648,7 @@ begin
       FHistoryIndex := FHistory.Count - 1;
     end;
 
+    GetSharedThumbnailService().CancelPending();
     FModel.ScanDirectory(resolved);
 
     if FPathBar <> nil then
@@ -672,6 +679,7 @@ var
   i, rowIdx, gridIdx: Integer;
   item: TFileItem;
   matches: Boolean;
+  thumbBmp: TFtBitmap;
 begin
   if (FFileTable = nil) and (FFileGrid = nil) then Exit;
 
@@ -707,9 +715,40 @@ begin
 
     if FFileGrid <> nil then
     begin
-      gridIdx := FFileGrid.AddItem(item.Name, GetFileIcon(item.IsDirectory, item.Name, True));
+      thumbBmp := nil;
+      if not item.IsDirectory then
+        thumbBmp := GetSharedThumbnailService().GetCachedBitmap(item.FullPath, 48, item.MTime);
+
+      if thumbBmp <> nil then
+        gridIdx := FFileGrid.AddItem(item.Name, thumbBmp)
+      else
+      begin
+        gridIdx := FFileGrid.AddItem(item.Name, GetFileIcon(item.IsDirectory, item.Name, True));
+        if not item.IsDirectory and (FViewMode = fsvmGrid) then
+          GetSharedThumbnailService().Enqueue(item.FullPath, item.MTime, 48, FtApp().DarkMode);
+      end;
       FFileGrid.IconNames[gridIdx] := GetFileIconName(item.IsDirectory, item.Name);
       FFileGrid.Tags[gridIdx] := i;
+    end;
+  end;
+end;
+
+procedure TFileSamaWindow.HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
+var
+  i, modelIdx: Integer;
+begin
+  if (FFileGrid = nil) or (ABitmap = nil) then Exit;
+
+  for i := 0 to Length(FFilteredIndices) - 1 do
+  begin
+    modelIdx := FFilteredIndices[i];
+    if (modelIdx >= 0) and (modelIdx < FModel.Count) then
+    begin
+      if FModel.Items[modelIdx].FullPath = AFilePath then
+      begin
+        FFileGrid.Icons[i] := ABitmap;
+        Break;
+      end;
     end;
   end;
 end;
@@ -917,7 +956,7 @@ end;
 
 procedure TFileSamaWindow.SetViewMode(AMode: TFileSamaViewMode);
 var
-  selIdx: Integer;
+  selIdx, i: Integer;
 begin
   FViewMode := AMode;
   UpdateViewModeButton();
@@ -944,6 +983,16 @@ begin
       FFileTable.Visible := False;
       FFileGrid.Visible := True;
       FFileGrid.SetFocus();
+
+      for i := 0 to Length(FFilteredIndices) - 1 do
+      begin
+        selIdx := FFilteredIndices[i];
+        if (selIdx >= 0) and (selIdx < FModel.Count) then
+        begin
+          if not FModel.Items[selIdx].IsDirectory then
+            GetSharedThumbnailService().Enqueue(FModel.Items[selIdx].FullPath, FModel.Items[selIdx].MTime, 48, FtApp().DarkMode);
+        end;
+      end;
       if selIdx >= 0 then
       begin
         FFileGrid.SelectedIndex := selIdx;

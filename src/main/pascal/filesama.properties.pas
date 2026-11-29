@@ -9,9 +9,10 @@ interface
 
 uses
   Classes, SysUtils, DateUtils, BaseUnix, ctypes,
-  ftpas, ftpas.types, ftpas.api, ftpas.app, ftpas.widget, ftpas.controls,
+  ftpas, ftpas.types, ftpas.api, ftpas.canvas, ftpas.app, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.views, ftpas.window, ftpas.ftml,
-  FileSama.Model, FileSama.Ops, FileSama.Mime, FileSama.Properties.Thread;
+  FileSama.Model, FileSama.Ops, FileSama.Mime, FileSama.Properties.Thread,
+  FileSama.Thumbnail.Service, FileSama.Thumbnail.Generator;
 
 type
   TFileItemArray = array of TFileItem;
@@ -87,6 +88,7 @@ type
     procedure HandleOkClick(Sender: TFtButton);
     procedure HandleKey(Sender: TFtWindow; AKey: LongWord; AIsDown: Boolean);
     procedure HandleSizeProgress(Sender: TObject; ATotalBytes, AFileCount, ADirCount: Int64; AIsFinished: Boolean);
+    procedure HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
 
     // Helper functions
     procedure SyncControlsFromMode(AMode: mode_t);
@@ -286,6 +288,7 @@ end;
 
 destructor TFilePropertiesDialog.Destroy();
 begin
+  GetSharedThumbnailService().UnregisterListener(@HandleThumbnailReady);
   if Assigned(FSizeThread) then
   begin
     FSizeThread.Terminate();
@@ -894,6 +897,7 @@ var
   st: stat;
   iconName: string;
   hasStat: Boolean;
+  thumbBmp: TFtBitmap;
 begin
   if AItem = nil then Exit;
 
@@ -977,9 +981,24 @@ begin
 
   if FImgIcon <> nil then
   begin
-    iconName := GetIconName(AItem.Name, AItem.IsDirectory);
-    if FtApp().HasIcon(iconName) then
-      FImgIcon.LoadSVGString(FtApp().GetIconSvg(iconName, FtApp().DarkMode));
+    thumbBmp := nil;
+    if not AItem.IsDirectory then
+      thumbBmp := GetSharedThumbnailService().GetCachedBitmap(AItem.FullPath, 48, AItem.MTime);
+
+    if thumbBmp <> nil then
+      FImgIcon.SetBitmap(thumbBmp, False)
+    else
+    begin
+      iconName := GetIconName(AItem.Name, AItem.IsDirectory);
+      if FtApp().HasIcon(iconName) then
+        FImgIcon.LoadSVGString(FtApp().GetIconSvg(iconName, FtApp().DarkMode));
+
+      if not AItem.IsDirectory and TThumbnailGenerator.CanGenerate(AItem.FullPath) then
+      begin
+        GetSharedThumbnailService().RegisterListener(@HandleThumbnailReady);
+        GetSharedThumbnailService().Enqueue(AItem.FullPath, AItem.MTime, 48, FtApp().DarkMode);
+      end;
+    end;
   end;
 
   PopulateOpenWithTable();
@@ -990,6 +1009,7 @@ var
   st: stat;
   itemName, iconName, typeDesc, mimeStr: string;
   hasStat, isDir: Boolean;
+  thumbBmp: TFtBitmap;
 begin
   SetLength(FPaths, 1);
   SetLength(FOriginalNames, 1);
@@ -1099,11 +1119,32 @@ begin
 
   if FImgIcon <> nil then
   begin
-    if FtApp().HasIcon(iconName) then
-      FImgIcon.LoadSVGString(FtApp().GetIconSvg(iconName, FtApp().DarkMode));
+    thumbBmp := nil;
+    if not isDir and hasStat then
+      thumbBmp := GetSharedThumbnailService().GetCachedBitmap(APath, 48, st.st_mtime);
+
+    if thumbBmp <> nil then
+      FImgIcon.SetBitmap(thumbBmp, False)
+    else
+    begin
+      if FtApp().HasIcon(iconName) then
+        FImgIcon.LoadSVGString(FtApp().GetIconSvg(iconName, FtApp().DarkMode));
+
+      if not isDir and hasStat and TThumbnailGenerator.CanGenerate(APath) then
+      begin
+        GetSharedThumbnailService().RegisterListener(@HandleThumbnailReady);
+        GetSharedThumbnailService().Enqueue(APath, st.st_mtime, 48, FtApp().DarkMode);
+      end;
+    end;
   end;
 
   PopulateOpenWithTable();
+end;
+
+procedure TFilePropertiesDialog.HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
+begin
+  if (FImgIcon <> nil) and (ABitmap <> nil) and (Length(FPaths) = 1) and (FPaths[0] = AFilePath) then
+    FImgIcon.SetBitmap(ABitmap, False);
 end;
 
 procedure TFilePropertiesDialog.PopulateMultiple(const APaths: array of string; const ANames: array of string);

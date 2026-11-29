@@ -15,7 +15,10 @@ uses
   FileSama.Ops.Ipc.Test,
   FileSama.Ops.Engine.Test,
   FileSama.Properties.Test,
-  FileSama.Window.Test;
+  FileSama.Window.Test,
+  FileSama.Thumbnail.Xdg.Test,
+  FileSama.Thumbnail.Generator.Test,
+  FileSama.Thumbnail.Service.Test;
 
 var
   Application: TTestRunner;
