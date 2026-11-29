@@ -1144,7 +1144,10 @@ end;
 procedure TFilePropertiesDialog.HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
 begin
   if (FImgIcon <> nil) and (ABitmap <> nil) and (Length(FPaths) = 1) and (FPaths[0] = AFilePath) then
+  begin
     FImgIcon.SetBitmap(ABitmap, False);
+    Invalidate();
+  end;
 end;
 
 procedure TFilePropertiesDialog.PopulateMultiple(const APaths: array of string; const ANames: array of string);
