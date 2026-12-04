@@ -73,7 +73,7 @@ Container {
         width: 60;
         height: 20;
         text: "0%";
-        style: "font-weight: bold; font-size: 13px; text-align: right; color: #2563eb;";
+        style: "font-weight: bold; font-size: 13px; text-alignment: right; color: #2563eb;";
       }
 
       Label {
@@ -109,7 +109,7 @@ Container {
         anchors.rightMargin: 16;
         y: 60;
         height: 12;
-        fraction: 0.0;
+        value: 0.0;
         style: "border-radius: 6px;";
       }
 
@@ -220,7 +220,7 @@ Container {
           width: 200;
           height: 18;
           text: "Average speed: -- MB/s";
-          style: "font-size: 11px; color: #475569; text-align: right;";
+          style: "font-size: 11px; color: #475569; text-alignment: right;";
         }
 
         Label {
@@ -230,7 +230,7 @@ Container {
           width: 200;
           height: 18;
           text: "Elapsed time: 0s";
-          style: "font-size: 11px; color: #475569; text-align: right;";
+          style: "font-size: 11px; color: #475569; text-alignment: right;";
         }
       }
     }
@@ -257,7 +257,7 @@ Container {
         width: 60;
         height: 20;
         text: "0%";
-        style: "font-weight: bold; font-size: 13px; text-align: right; color: #2563eb;";
+        style: "font-weight: bold; font-size: 13px; text-alignment: right; color: #2563eb;";
       }
 
       Label {
@@ -293,7 +293,7 @@ Container {
         anchors.rightMargin: 16;
         y: 60;
         height: 12;
-        fraction: 0.0;
+        value: 0.0;
         style: "border-radius: 6px;";
       }
 

@@ -291,7 +291,7 @@ Container {
         id: chkExecutable;
         x: 10; y: 228;
         width: 300; height: 24;
-        caption: "Allow executing file as program";
+        text: "Allow executing file as program";
       }
 
       Label {

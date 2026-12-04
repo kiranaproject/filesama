@@ -67,7 +67,7 @@ begin
       for i := 1 to ParamCount() do
       begin
         if (ParamStr(i) = '--grid') or (ParamStr(i) = '--icons') or (ParamStr(i) = '--icon') then
-          MainWindow.ViewMode := fsvmGrid;
+          MainWindow.ApplyCliViewMode(fsvmGrid);
       end;
       MainWindow.Show();
       FtApp().Run();

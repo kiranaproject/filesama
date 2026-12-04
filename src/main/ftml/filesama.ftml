@@ -9,7 +9,7 @@ Container {
   width: 1040;
   height: 680;
 
-  MenuBar {
+  MainMenu {
     id: menuBar;
     anchors.top: parent.top;
     anchors.left: parent.left;
@@ -43,9 +43,12 @@ Container {
 
     Menu {
       title: "View";
-      MenuItem { id: refreshItem;    text: "Refresh";        shortcut: "F5"; }
+      MenuItem { id: refreshItem;        text: "Refresh";             shortcut: "F5"; }
       Separator { }
-      MenuItem { id: showHiddenItem; text: "Show Hidden Files"; checkable: true; shortcut: "Ctrl+H"; }
+      MenuItem { id: showHiddenItem;     text: "Show Hidden Files";   checkable: true; shortcut: "Ctrl+H"; }
+      Separator { }
+      MenuItem { id: autoFitColumnsItem; text: "Auto-Fit Columns"; }
+      MenuItem { id: resetColumnsItem;   text: "Reset Column Widths"; }
     }
 
     Menu {
@@ -171,7 +174,7 @@ Container {
         x: 0; y: 2;
         width: 30; height: 30;
         icon: "nav-back";
-        tooltip: "Back (Alt+Left, Backspace)";
+        hint: "Back (Alt+Left, Backspace)";
       }
 
       Button {
@@ -179,7 +182,7 @@ Container {
         x: 34; y: 2;
         width: 30; height: 30;
         icon: "nav-forward";
-        tooltip: "Forward (Alt+Right)";
+        hint: "Forward (Alt+Right)";
       }
 
       Button {
@@ -187,7 +190,7 @@ Container {
         x: 68; y: 2;
         width: 30; height: 30;
         icon: "nav-up";
-        tooltip: "Parent Directory (Alt+Up)";
+        hint: "Parent Directory (Alt+Up)";
       }
 
       Button {
@@ -195,7 +198,7 @@ Container {
         x: 102; y: 2;
         width: 30; height: 30;
         icon: "outline-home";
-        tooltip: "Home (Alt+Home)";
+        hint: "Home (Alt+Home)";
       }
 
       PathBar {
@@ -217,7 +220,7 @@ Container {
         y: 2;
         width: 30; height: 30;
         icon: "new-folder";
-        tooltip: "New Folder (Ctrl+Shift+N)";
+        hint: "New Folder (Ctrl+Shift+N)";
       }
 
       Button {
@@ -227,7 +230,7 @@ Container {
         y: 2;
         width: 30; height: 30;
         icon: "view-grid";
-        tooltip: "Grid View";
+        hint: "Grid View";
       }
 
       Entry {
@@ -254,26 +257,27 @@ Container {
       showGridlines: false;
       zebraStriping: true;
       multiSelect: true;
+      allowColumnResize: true;
 
       TableColumn {
         title: "Name";
         width: 320;
-        align: "left";
+        alignment: "left";
       }
       TableColumn {
         title: "Size";
         width: 90;
-        align: "right";
+        alignment: "right";
       }
       TableColumn {
         title: "Modified";
         width: 140;
-        align: "left";
+        alignment: "left";
       }
       TableColumn {
         title: "Type";
         width: 90;
-        align: "left";
+        alignment: "left";
       }
     }
 
@@ -302,7 +306,7 @@ Container {
     padding: 0;
     drawFrame: false;
 
-    Text {
+    Label {
       id: statusText;
       anchors.left: parent.left;
       anchors.right: statusRight.left;
@@ -314,7 +318,7 @@ Container {
       font: "Sans 9";
     }
 
-    Text {
+    Label {
       id: statusRight;
       anchors.right: parent.right;
       anchors.verticalCenter: parent.verticalCenter;
@@ -324,7 +328,7 @@ Container {
       text: "";
       font: "Sans 9";
       color: "#6c7086";
-      align: "right";
+      alignment: "right";
     }
   }
 

@@ -8,7 +8,7 @@ unit FileSama.Window.Test;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, IniFiles, fpcunit, testregistry,
   ftpas, ftpas.api, ftpas.types, ftpas.app, ftpas.canvas, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.menus, ftpas.views,
   Floria.Image.Core,
@@ -18,8 +18,9 @@ uses
 type
   TFileWindowTest = class(TTestCase)
   private
-    FWindow  : TFileSamaWindow;
-    FTestDir : string;
+    FWindow     : TFileSamaWindow;
+    FTestDir    : string;
+    FConfigFile : string;
   protected
     procedure SetUp(); override;
     procedure TearDown(); override;
@@ -33,6 +34,7 @@ type
     procedure TestViewModeSwitching();
     procedure TestPlacesTreeHierarchy();
     procedure TestColumnSortingIndicators();
+    procedure TestColumnResizeAndPersistence();
     procedure TestMultiSelectAndSelectionShortcuts();
     procedure TestMultiItemOperations();
     procedure TestAsyncPasteOperations();
@@ -69,7 +71,8 @@ begin
     Free();
   end;
 
-  FWindow := TFileSamaWindow.Create(FTestDir);
+  FConfigFile := FTestDir + '/filesama_test.ini';
+  FWindow := TFileSamaWindow.Create(FTestDir, FConfigFile);
 end;
 
 procedure TFileWindowTest.TearDown();
@@ -77,6 +80,8 @@ begin
   if FWindow <> nil then
     FreeAndNil(FWindow);
 
+  if FileExists(FConfigFile) then
+    DeleteFile(FConfigFile);
   DeleteFile(FTestDir + '/document.txt');
   RemoveDir(FTestDir + '/subfolder_alpha');
   RemoveDir(FTestDir + '/subfolder_beta');
@@ -570,7 +575,7 @@ begin
   gridItemIdx := -1;
   for i := 0 to FWindow.FileGrid.ItemCount - 1 do
   begin
-    if FWindow.FileGrid.Captions[i] = 'scenic_view.png' then
+    if FWindow.FileGrid.Texts[i] = 'scenic_view.png' then
     begin
       gridItemIdx := i;
       Break;
@@ -591,6 +596,81 @@ begin
   AssertTrue('Thumbnail processed or cached',
     (GetSharedThumbnailService().GetCachedBitmap(sampleImgPath, 48, 1710000000) <> nil) or
     (FWindow.FileGrid.Icons[gridItemIdx] <> nil));
+end;
+
+procedure TFileWindowTest.TestColumnResizeAndPersistence();
+var
+  win2, win3: TFileSamaWindow;
+  ini: TIniFile;
+begin
+  // 1. Verify AllowColumnResize and per-column minimum widths
+  AssertTrue('FileTable AllowColumnResize must be True', FWindow.FileTable.AllowColumnResize);
+  AssertEquals('Column 0 min width 140', 140.0, FWindow.FileTable.GetColumnMinWidth(0), 0.1);
+  AssertEquals('Column 1 min width 70', 70.0, FWindow.FileTable.GetColumnMinWidth(1), 0.1);
+  AssertEquals('Column 2 min width 110', 110.0, FWindow.FileTable.GetColumnMinWidth(2), 0.1);
+  AssertEquals('Column 3 min width 80', 80.0, FWindow.FileTable.GetColumnMinWidth(3), 0.1);
+
+  AssertEquals('Default col 0 width 320', 320.0, FWindow.FileTable.ColumnWidths[0], 0.1);
+  AssertEquals('Default col 1 width 90', 90.0, FWindow.FileTable.ColumnWidths[1], 0.1);
+  AssertEquals('Default col 2 width 140', 140.0, FWindow.FileTable.ColumnWidths[2], 0.1);
+  AssertEquals('Default col 3 width 90', 90.0, FWindow.FileTable.ColumnWidths[3], 0.1);
+
+  // 2. Verify View menu Auto-Fit & Reset Column Widths items exist and operate
+  AssertNotNull('autoFitColumnsItem exists in FTML menu', FWindow.FindMenuItem('autoFitColumnsItem'));
+  AssertNotNull('resetColumnsItem exists in FTML menu', FWindow.FindMenuItem('resetColumnsItem'));
+
+  FWindow.MenuAutoFitColumns(nil);
+  AssertTrue('AutoFit preserves Name >= MinWidth 140', FWindow.FileTable.ColumnWidths[0] >= 140.0);
+
+  FWindow.FileTable.ColumnWidths[0] := 410.0;
+  FWindow.FileTable.ColumnWidths[1] := 125.0;
+  FWindow.FileTable.ColumnWidths[2] := 190.0;
+  FWindow.FileTable.ColumnWidths[3] := 130.0;
+  FWindow.MenuResetColumns(nil);
+  AssertEquals('Reset col 0 back to 320', 320.0, FWindow.FileTable.ColumnWidths[0], 0.1);
+  AssertEquals('Reset col 1 back to 90', 90.0, FWindow.FileTable.ColumnWidths[1], 0.1);
+  AssertEquals('Reset col 2 back to 140', 140.0, FWindow.FileTable.ColumnWidths[2], 0.1);
+  AssertEquals('Reset col 3 back to 90', 90.0, FWindow.FileTable.ColumnWidths[3], 0.1);
+
+  // 3. Customize columns & ViewMode, close FWindow (saves on Destroy), reload into win2
+  FWindow.FileTable.ColumnWidths[0] := 420.0;
+  FWindow.FileTable.ColumnWidths[1] := 115.0;
+  FWindow.ViewMode := fsvmGrid;
+  FreeAndNil(FWindow);
+
+  AssertTrue('Config INI must be written on Destroy', FileExists(FConfigFile));
+
+  win2 := TFileSamaWindow.Create(FTestDir, FConfigFile);
+  try
+    AssertEquals('Reloaded ViewMode is Grid', Ord(fsvmGrid), Ord(win2.ViewMode));
+    AssertEquals('Reloaded col 0 width 420', 420.0, win2.FileTable.ColumnWidths[0], 0.1);
+    AssertEquals('Reloaded col 1 width 115', 115.0, win2.FileTable.ColumnWidths[1], 0.1);
+
+    // Switch back to List, then apply CLI Grid override and verify saved INI stays List
+    win2.ViewMode := fsvmList;
+    win2.ApplyCliViewMode(fsvmGrid);
+    AssertEquals('Active ViewMode reflects CLI override', Ord(fsvmGrid), Ord(win2.ViewMode));
+  finally
+    win2.Free();
+  end;
+
+  ini := TIniFile.Create(FConfigFile);
+  try
+    AssertEquals('Persisted Mode remains list despite CLI override', 'list', ini.ReadString('View', 'Mode', ''));
+    // Write a tiny width below minimum to verify clamping on load
+    ini.WriteFloat('View', 'ColWidth0', 25.0);
+    ini.UpdateFile();
+  finally
+    ini.Free();
+  end;
+
+  win3 := TFileSamaWindow.Create(FTestDir, FConfigFile);
+  try
+    AssertEquals('Clamped col 0 loads at >= 140', 140.0, win3.FileTable.ColumnWidths[0], 0.1);
+    AssertEquals('Reloaded ViewMode is List', Ord(fsvmList), Ord(win3.ViewMode));
+  finally
+    win3.Free();
+  end;
 end;
 
 initialization

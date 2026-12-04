@@ -8,7 +8,7 @@ unit FileSama.Window;
 interface
 
 uses
-  Classes, SysUtils,
+  Classes, SysUtils, Math, IniFiles,
   ftpas, ftpas.types, ftpas.api, ftpas.app, ftpas.canvas, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.menus, ftpas.views, ftpas.dialogs, ftpas.ftml,
   FileSama.Model, FileSama.Ops, FileSama.Ops.Ipc, FileSama.Properties,
@@ -58,6 +58,8 @@ type
     FIconVideos      : TFtBitmap;
     FIconBookmark    : TFtBitmap;
     FSearchRecursive : Boolean;
+    FConfigPath      : string;
+    FPersistedViewMode: TFileSamaViewMode;
 
     function  GetCurrentPath(): string;
     procedure InitIcons();
@@ -66,7 +68,10 @@ type
     procedure SetupPlacesTree();
     function  GetSelectedItem(out AItem: TFileItem): Boolean;
     function  PromptRename(const ACurrentName: string; out ANewName: string): Boolean;
+    procedure ApplyViewMode(AMode: TFileSamaViewMode; APersist: Boolean);
     procedure SetViewMode(AMode: TFileSamaViewMode);
+    procedure LoadSettings();
+    procedure SaveSettings();
     procedure SetupUI();
     procedure HookMenu(const AId: string; AHandler: TFtMenuClickEvent);
     procedure UpdateNavigationState();
@@ -76,61 +81,64 @@ type
     procedure HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
 
     // Event handlers
-    procedure HandlePathNavigate(Sender: TFtPathBar; const Path: string);
+    procedure HandlePathNavigate(Sender: TObject; const Path: string);
 
     // Menu actions
-    procedure MenuNewFolder(Sender: TFtMenuItem);
-    procedure MenuProperties(Sender: TFtMenuItem);
-    procedure MenuQuit(Sender: TFtMenuItem);
-    procedure MenuRename(Sender: TFtMenuItem);
-    procedure MenuSearch(Sender: TFtMenuItem);
-    procedure MenuSearchRecursive(Sender: TFtMenuItem);
-    procedure MenuToggleHidden(Sender: TFtMenuItem);
-    procedure MenuRefresh(Sender: TFtMenuItem);
-    procedure MenuGoHome(Sender: TFtMenuItem);
-    procedure MenuGoDesktop(Sender: TFtMenuItem);
-    procedure MenuGoDocuments(Sender: TFtMenuItem);
-    procedure MenuGoDownloads(Sender: TFtMenuItem);
-    procedure MenuGoParent(Sender: TFtMenuItem);
-    procedure MenuGoRoot(Sender: TFtMenuItem);
-    procedure MenuGoLocation(Sender: TFtMenuItem);
-    procedure MenuOpenTerminal(Sender: TFtMenuItem);
-    procedure MenuAbout(Sender: TFtMenuItem);
-    procedure MenuOpenSelection(Sender: TFtMenuItem);
+    procedure MenuNewFolder(Sender: TObject);
+    procedure MenuProperties(Sender: TObject);
+    procedure MenuQuit(Sender: TObject);
+    procedure MenuRename(Sender: TObject);
+    procedure MenuSearch(Sender: TObject);
+    procedure MenuSearchRecursive(Sender: TObject);
+    procedure MenuToggleHidden(Sender: TObject);
+    procedure MenuRefresh(Sender: TObject);
+    procedure MenuGoHome(Sender: TObject);
+    procedure MenuGoDesktop(Sender: TObject);
+    procedure MenuGoDocuments(Sender: TObject);
+    procedure MenuGoDownloads(Sender: TObject);
+    procedure MenuGoParent(Sender: TObject);
+    procedure MenuGoRoot(Sender: TObject);
+    procedure MenuGoLocation(Sender: TObject);
+    procedure MenuOpenTerminal(Sender: TObject);
+    procedure MenuAbout(Sender: TObject);
+    procedure MenuOpenSelection(Sender: TObject);
   public
-    constructor Create(const AInitialPath: string = ''); reintroduce;
+    constructor Create(const AInitialPath: string = ''; const AConfigPath: string = ''); reintroduce;
     destructor Destroy(); override;
 
+    procedure ApplyCliViewMode(AMode: TFileSamaViewMode);
     procedure NavigateTo(const APath: string; AAddToHistory: Boolean = True);
 
     // Actions and Event Handlers
-    procedure HandleTableSelectRow(Sender: TFtTable; RowIndex: Integer);
-    procedure HandleTableRowDoubleClick(Sender: TFtTable; RowIndex: Integer);
-    procedure HandleGridSelect(Sender: TFtIconView; ItemIndex: Integer);
-    procedure HandleGridActivate(Sender: TFtIconView; ItemIndex: Integer);
-    procedure HandleWindowKey(Sender: TFtWindow; AKey: LongWord; AIsDown: Boolean);
-    procedure ActionBack(Sender: TFtButton);
-    procedure ActionForward(Sender: TFtButton);
-    procedure ActionUp(Sender: TFtButton);
-    procedure ActionHome(Sender: TFtButton);
-    procedure ActionRefresh(Sender: TFtButton);
-    procedure ActionNewFolder(Sender: TFtButton);
-    procedure ActionToggleHidden(Sender: TFtButton; AToggled: Boolean);
-    procedure ActionToggleViewMode(Sender: TFtButton);
-    procedure ActionViewList(Sender: TFtButton);
-    procedure ActionViewGrid(Sender: TFtButton);
+    procedure HandleTableSelectRow(Sender: TObject; RowIndex: Integer);
+    procedure HandleTableRowDoubleClick(Sender: TObject; RowIndex: Integer);
+    procedure HandleGridSelect(Sender: TObject; ItemIndex: Integer);
+    procedure HandleGridActivate(Sender: TObject; ItemIndex: Integer);
+    procedure HandleWindowKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
+    procedure ActionBack(Sender: TObject);
+    procedure ActionForward(Sender: TObject);
+    procedure ActionUp(Sender: TObject);
+    procedure ActionHome(Sender: TObject);
+    procedure ActionRefresh(Sender: TObject);
+    procedure ActionNewFolder(Sender: TObject);
+    procedure ActionToggleHidden(Sender: TObject; AToggled: Boolean);
+    procedure ActionToggleViewMode(Sender: TObject);
+    procedure ActionViewList(Sender: TObject);
+    procedure ActionViewGrid(Sender: TObject);
     procedure UpdateViewModeButton();
-    procedure HandleSearchChange(Sender: TFtWidget; const AText: string);
-    procedure HandleTreeSelect(Sender: TFtTreeView; Node: TFtTreeNode);
-    procedure HandleColumnClick(Sender: TFtTable; ColumnIndex: Integer);
+    procedure HandleSearchChange(Sender: TObject; const AText: string);
+    procedure HandleTreeSelect(Sender: TObject; Node: TFtTreeNode);
+    procedure HandleColumnClick(Sender: TObject; ColumnIndex: Integer);
     procedure UpdateTableSortIndicators();
     function  GetSelectedItems(out AItems: TFileItemArray): Boolean;
-    procedure MenuSelectAll(Sender: TFtMenuItem);
-    procedure MenuCopy(Sender: TFtMenuItem);
-    procedure MenuCut(Sender: TFtMenuItem);
-    procedure MenuPaste(Sender: TFtMenuItem);
-    procedure MenuDelete(Sender: TFtMenuItem);
-    procedure MenuDeletePermanent(Sender: TFtMenuItem);
+    procedure MenuSelectAll(Sender: TObject);
+    procedure MenuCopy(Sender: TObject);
+    procedure MenuCut(Sender: TObject);
+    procedure MenuPaste(Sender: TObject);
+    procedure MenuDelete(Sender: TObject);
+    procedure MenuDeletePermanent(Sender: TObject);
+    procedure MenuAutoFitColumns(Sender: TObject);
+    procedure MenuResetColumns(Sender: TObject);
 
     function  GetFileIcon(AIsDirectory: Boolean; const AFileName: string; AGrid: Boolean = False): TFtBitmap;
     function  GetFileIconName(AIsDirectory: Boolean; const AFileName: string): string;
@@ -154,6 +162,21 @@ implementation
 
 {$R filesama.res}
 
+const
+  DEFAULT_COL_WIDTHS: array[0..3] of Double = (320.0, 90.0, 140.0, 90.0);
+  MIN_COL_WIDTHS: array[0..3] of Double = (140.0, 70.0, 110.0, 80.0);
+
+function GetDefaultConfigPath(): string;
+var
+  homeDir: string;
+begin
+  homeDir := GetEnvironmentVariable('HOME');
+  if homeDir = '' then
+    Result := ''
+  else
+    Result := IncludeTrailingPathDelimiter(homeDir) + '.config/kirana/filesama.ini';
+end;
+
 procedure WindowOpsTimerCallback(UserData: Pointer); cdecl;
 begin
   CheckSynchronize(0);
@@ -165,7 +188,7 @@ end;
 // TFileSamaWindow Implementation
 // -----------------------------------------------------------------------------
 
-constructor TFileSamaWindow.Create(const AInitialPath: string);
+constructor TFileSamaWindow.Create(const AInitialPath: string; const AConfigPath: string);
 var
   startPath: string;
 begin
@@ -177,6 +200,11 @@ begin
   FFilterQuery := '';
   FSearchRecursive := False;
   FNavigating := False;
+  FPersistedViewMode := fsvmList;
+  if AConfigPath <> '' then
+    FConfigPath := AConfigPath
+  else
+    FConfigPath := GetDefaultConfigPath();
 
   FOpsClient := TFileOpsIpcClient.Create();
   FOpsClient.Connect();
@@ -185,6 +213,7 @@ begin
 
   InitIcons();
   SetupUI();
+  LoadSettings();
 
   GetSharedThumbnailService().RegisterListener(@HandleThumbnailReady);
 
@@ -213,10 +242,10 @@ destructor TFileSamaWindow.Destroy();
     begin
       ch := ANode.Children[j];
       FreeAllNodeData(ch);
-      ch.Free();
     end;
   end;
 begin
+  SaveSettings();
   if Assigned(ft_set_timer) then
     ft_set_timer(0, nil, nil);
   if FOpsClient <> nil then
@@ -348,7 +377,6 @@ var
     begin
       ch := ANode.Children[j];
       FreeAllNodeData(ch);
-      ch.Free();
     end;
   end;
 
@@ -488,6 +516,7 @@ end;
 procedure TFileSamaWindow.SetupUI();
 var
   w: TFtWidget;
+  i: Integer;
 begin
   w := FindWidget('pathBar');
   if w is TFtPathBar then FPathBar := TFtPathBar(w);
@@ -560,8 +589,14 @@ begin
   if FFileTable <> nil then
   begin
     FFileTable.MultiSelect := True;
-    FFileTable.OnSelectRow := @HandleTableSelectRow;
-    FFileTable.OnRowDoubleClick := @HandleTableRowDoubleClick;
+    FFileTable.AllowColumnResize := True;
+    for i := 0 to 3 do
+    begin
+      if i < FFileTable.ColumnCount then
+        FFileTable.SetColumnMinWidth(i, MIN_COL_WIDTHS[i]);
+    end;
+    FFileTable.OnSelect := @HandleTableSelectRow;
+    FFileTable.OnActivate := @HandleTableRowDoubleClick;
     FFileTable.OnColumnClick := @HandleColumnClick;
     if FContextMenu <> nil then
       FFileTable.ContextMenuHandle := FContextMenu.Handle;
@@ -581,6 +616,8 @@ begin
   HookMenu('selectAllItem', @MenuSelectAll);
   HookMenu('refreshItem', @MenuRefresh);
   HookMenu('showHiddenItem', @MenuToggleHidden);
+  HookMenu('autoFitColumnsItem', @MenuAutoFitColumns);
+  HookMenu('resetColumnsItem', @MenuResetColumns);
   HookMenu('goHomeItem', @MenuGoHome);
   HookMenu('goDesktopItem', @MenuGoDesktop);
   HookMenu('goDocumentsItem', @MenuGoDocuments);
@@ -686,7 +723,7 @@ begin
 
   UpdateTableSortIndicators();
 
-  if FFileTable <> nil then FFileTable.ClearRows();
+  if FFileTable <> nil then FFileTable.Clear();
   if FFileGrid <> nil then FFileGrid.Clear();
   SetLength(FFilteredIndices, 0);
 
@@ -795,12 +832,12 @@ end;
 // Signal Handlers
 // -----------------------------------------------------------------------------
 
-procedure TFileSamaWindow.HandlePathNavigate(Sender: TFtPathBar; const Path: string);
+procedure TFileSamaWindow.HandlePathNavigate(Sender: TObject; const Path: string);
 begin
   NavigateTo(Path, True);
 end;
 
-procedure TFileSamaWindow.HandleTreeSelect(Sender: TFtTreeView; Node: TFtTreeNode);
+procedure TFileSamaWindow.HandleTreeSelect(Sender: TObject; Node: TFtTreeNode);
 var
   nodeName, targetPath, mountPath: string;
   pathBuf: PChar;
@@ -956,11 +993,13 @@ begin
   Result := Length(AItems) > 0;
 end;
 
-procedure TFileSamaWindow.SetViewMode(AMode: TFileSamaViewMode);
+procedure TFileSamaWindow.ApplyViewMode(AMode: TFileSamaViewMode; APersist: Boolean);
 var
-  selIdx, i: Integer;
+  selIdx, itemIdx, i: Integer;
 begin
   FViewMode := AMode;
+  if APersist then
+    FPersistedViewMode := AMode;
   UpdateViewModeButton();
 
   if (FFileTable <> nil) and (FFileGrid <> nil) then
@@ -988,11 +1027,11 @@ begin
 
       for i := 0 to Length(FFilteredIndices) - 1 do
       begin
-        selIdx := FFilteredIndices[i];
-        if (selIdx >= 0) and (selIdx < FModel.Count) then
+        itemIdx := FFilteredIndices[i];
+        if (itemIdx >= 0) and (itemIdx < FModel.Count) then
         begin
-          if not FModel.Items[selIdx].IsDirectory then
-            GetSharedThumbnailService().Enqueue(FModel.Items[selIdx].FullPath, FModel.Items[selIdx].MTime, 48, FtApp().DarkMode);
+          if not FModel.Items[itemIdx].IsDirectory then
+            GetSharedThumbnailService().Enqueue(FModel.Items[itemIdx].FullPath, FModel.Items[itemIdx].MTime, 48, FtApp().DarkMode);
         end;
       end;
       if selIdx >= 0 then
@@ -1007,7 +1046,86 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.HandleTableSelectRow(Sender: TFtTable; RowIndex: Integer);
+procedure TFileSamaWindow.SetViewMode(AMode: TFileSamaViewMode);
+begin
+  ApplyViewMode(AMode, True);
+end;
+
+procedure TFileSamaWindow.ApplyCliViewMode(AMode: TFileSamaViewMode);
+begin
+  ApplyViewMode(AMode, False);
+end;
+
+procedure TFileSamaWindow.LoadSettings();
+var
+  ini: TIniFile;
+  modeStr: string;
+  i: Integer;
+  colW: Double;
+begin
+  if (FConfigPath = '') or not FileExists(FConfigPath) then Exit;
+
+  ini := TIniFile.Create(FConfigPath);
+  try
+    modeStr := LowerCase(Trim(ini.ReadString('View', 'Mode', 'list')));
+    if modeStr = 'grid' then
+      ApplyViewMode(fsvmGrid, True)
+    else
+      ApplyViewMode(fsvmList, True);
+
+    if FFileTable <> nil then
+    begin
+      for i := 0 to 3 do
+      begin
+        if i < FFileTable.ColumnCount then
+        begin
+          colW := ini.ReadFloat('View', 'ColWidth' + IntToStr(i), DEFAULT_COL_WIDTHS[i]);
+          if colW < MIN_COL_WIDTHS[i] then
+            colW := MIN_COL_WIDTHS[i];
+          FFileTable.ColumnWidths[i] := colW;
+        end;
+      end;
+    end;
+  finally
+    ini.Free();
+  end;
+end;
+
+procedure TFileSamaWindow.SaveSettings();
+var
+  ini: TIniFile;
+  cfgDir, modeStr: string;
+  i: Integer;
+begin
+  if FConfigPath = '' then Exit;
+
+  cfgDir := ExtractFileDir(FConfigPath);
+  if (cfgDir <> '') and not DirectoryExists(cfgDir) then
+    ForceDirectories(cfgDir);
+
+  ini := TIniFile.Create(FConfigPath);
+  try
+    if FPersistedViewMode = fsvmGrid then
+      modeStr := 'grid'
+    else
+      modeStr := 'list';
+    ini.WriteString('View', 'Mode', modeStr);
+
+    if FFileTable <> nil then
+    begin
+      for i := 0 to 3 do
+      begin
+        if i < FFileTable.ColumnCount then
+          ini.WriteFloat('View', 'ColWidth' + IntToStr(i), FFileTable.ColumnWidths[i]);
+      end;
+    end;
+    ini.UpdateFile();
+  finally
+    ini.Free();
+  end;
+end;
+
+procedure TFileSamaWindow.HandleTableSelectRow(Sender: TObject; RowIndex: Integer);
 var
   modelIdx, selCount, selRow: Integer;
   item: TFileItem;
@@ -1051,7 +1169,7 @@ begin
   UpdateStatusBar();
 end;
 
-procedure TFileSamaWindow.HandleTableRowDoubleClick(Sender: TFtTable; RowIndex: Integer);
+procedure TFileSamaWindow.HandleTableRowDoubleClick(Sender: TObject; RowIndex: Integer);
 var
   modelIdx: Integer;
   item: TFileItem;
@@ -1070,7 +1188,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.HandleGridSelect(Sender: TFtIconView; ItemIndex: Integer);
+procedure TFileSamaWindow.HandleGridSelect(Sender: TObject; ItemIndex: Integer);
 var
   modelIdx, selCount, selIdx: Integer;
   item: TFileItem;
@@ -1114,7 +1232,7 @@ begin
   UpdateStatusBar();
 end;
 
-procedure TFileSamaWindow.HandleGridActivate(Sender: TFtIconView; ItemIndex: Integer);
+procedure TFileSamaWindow.HandleGridActivate(Sender: TObject; ItemIndex: Integer);
 var
   modelIdx: Integer;
   item: TFileItem;
@@ -1133,7 +1251,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.HandleSearchChange(Sender: TFtWidget; const AText: string);
+procedure TFileSamaWindow.HandleSearchChange(Sender: TObject; const AText: string);
 var
   query: string;
 begin
@@ -1155,7 +1273,7 @@ end;
 // Button Action Handlers
 // -----------------------------------------------------------------------------
 
-procedure TFileSamaWindow.ActionBack(Sender: TFtButton);
+procedure TFileSamaWindow.ActionBack(Sender: TObject);
 begin
   if FHistoryIndex > 0 then
   begin
@@ -1164,7 +1282,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.ActionForward(Sender: TFtButton);
+procedure TFileSamaWindow.ActionForward(Sender: TObject);
 begin
   if FHistoryIndex < FHistory.Count - 1 then
   begin
@@ -1173,27 +1291,27 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.ActionUp(Sender: TFtButton);
+procedure TFileSamaWindow.ActionUp(Sender: TObject);
 begin
   NavigateTo(GetParentPath(FModel.CurrentPath), True);
 end;
 
-procedure TFileSamaWindow.ActionHome(Sender: TFtButton);
+procedure TFileSamaWindow.ActionHome(Sender: TObject);
 begin
   NavigateTo(GetHomeDir(), True);
 end;
 
-procedure TFileSamaWindow.ActionRefresh(Sender: TFtButton);
+procedure TFileSamaWindow.ActionRefresh(Sender: TObject);
 begin
   NavigateTo(FModel.CurrentPath, False);
 end;
 
-procedure TFileSamaWindow.ActionNewFolder(Sender: TFtButton);
+procedure TFileSamaWindow.ActionNewFolder(Sender: TObject);
 begin
   MenuNewFolder(nil);
 end;
 
-procedure TFileSamaWindow.ActionToggleHidden(Sender: TFtButton; AToggled: Boolean);
+procedure TFileSamaWindow.ActionToggleHidden(Sender: TObject; AToggled: Boolean);
 var
   mi: TFtMenuItem;
 begin
@@ -1225,7 +1343,7 @@ begin
   FBtnViewMode.Hint := tipText;
 end;
 
-procedure TFileSamaWindow.ActionToggleViewMode(Sender: TFtButton);
+procedure TFileSamaWindow.ActionToggleViewMode(Sender: TObject);
 begin
   if FViewMode = fsvmList then
     SetViewMode(fsvmGrid)
@@ -1233,12 +1351,12 @@ begin
     SetViewMode(fsvmList);
 end;
 
-procedure TFileSamaWindow.ActionViewList(Sender: TFtButton);
+procedure TFileSamaWindow.ActionViewList(Sender: TObject);
 begin
   SetViewMode(fsvmList);
 end;
 
-procedure TFileSamaWindow.ActionViewGrid(Sender: TFtButton);
+procedure TFileSamaWindow.ActionViewGrid(Sender: TObject);
 begin
   SetViewMode(fsvmGrid);
 end;
@@ -1262,7 +1380,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.HandleColumnClick(Sender: TFtTable; ColumnIndex: Integer);
+procedure TFileSamaWindow.HandleColumnClick(Sender: TObject; ColumnIndex: Integer);
 begin
   if FModel.SortColumn = ColumnIndex then
     FModel.Sort(ColumnIndex, not FModel.SortAscending)
@@ -1276,7 +1394,7 @@ end;
 // Menu Action Handlers
 // -----------------------------------------------------------------------------
 
-procedure TFileSamaWindow.MenuNewFolder(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuNewFolder(Sender: TObject);
 var
   folderName: string;
   i: Integer;
@@ -1293,7 +1411,7 @@ begin
     NavigateTo(FModel.CurrentPath, False);
 end;
 
-procedure TFileSamaWindow.MenuProperties(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuProperties(Sender: TObject);
 var
   items: TFileItemArray;
 begin
@@ -1313,10 +1431,10 @@ type
   private
     FWindow: TFtWindow;
     FEntry: TFtEntry;
-    procedure HandleCancel(Sender: TFtButton);
-    procedure HandleRename(Sender: TFtButton);
-    procedure HandleSubmit(Sender: TFtWidget; const AText: string);
-    procedure HandleKey(Sender: TFtWindow; AKey: LongWord; AIsDown: Boolean);
+    procedure HandleCancel(Sender: TObject);
+    procedure HandleRename(Sender: TObject);
+    procedure HandleSubmit(Sender: TObject; const AText: string);
+    procedure HandleKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
   public
     constructor Create(AWin: TFtWindow; AEnt: TFtEntry);
   end;
@@ -1328,25 +1446,25 @@ begin
   FEntry := AEnt;
 end;
 
-procedure TRenamePromptSession.HandleCancel(Sender: TFtButton);
+procedure TRenamePromptSession.HandleCancel(Sender: TObject);
 begin
   FWindow.ModalResult := FT_MODAL_CANCEL;
   FWindow.Hide();
 end;
 
-procedure TRenamePromptSession.HandleRename(Sender: TFtButton);
+procedure TRenamePromptSession.HandleRename(Sender: TObject);
 begin
   FWindow.ModalResult := FT_MODAL_OK;
   FWindow.Hide();
 end;
 
-procedure TRenamePromptSession.HandleSubmit(Sender: TFtWidget; const AText: string);
+procedure TRenamePromptSession.HandleSubmit(Sender: TObject; const AText: string);
 begin
   FWindow.ModalResult := FT_MODAL_OK;
   FWindow.Hide();
 end;
 
-procedure TRenamePromptSession.HandleKey(Sender: TFtWindow; AKey: LongWord; AIsDown: Boolean);
+procedure TRenamePromptSession.HandleKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
 begin
   if not AIsDown then Exit;
   if AKey = $FF1B then
@@ -1408,7 +1526,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.HandleWindowKey(Sender: TFtWindow; AKey: LongWord; AIsDown: Boolean);
+procedure TFileSamaWindow.HandleWindowKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
 var
   mods: Cardinal;
   hasCtrl, hasShift, hasAlt: Boolean;
@@ -1621,12 +1739,12 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuQuit(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuQuit(Sender: TObject);
 begin
   Close();
 end;
 
-procedure TFileSamaWindow.MenuSearch(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuSearch(Sender: TObject);
 begin
   if FSearchEntry <> nil then
   begin
@@ -1635,7 +1753,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuSearchRecursive(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuSearchRecursive(Sender: TObject);
 begin
   FSearchRecursive := not FSearchRecursive;
   if FSearchEntry <> nil then
@@ -1653,7 +1771,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuGoLocation(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuGoLocation(Sender: TObject);
 begin
   if FPathBar <> nil then
   begin
@@ -1664,7 +1782,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuCut(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuCut(Sender: TObject);
 var
   items: TFileItemArray;
   paths: array of string;
@@ -1686,7 +1804,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuCopy(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuCopy(Sender: TObject);
 var
   items: TFileItemArray;
   paths: array of string;
@@ -1758,7 +1876,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuPaste(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuPaste(Sender: TObject);
 var
   jobId: string;
   pastedCount: Integer;
@@ -1785,7 +1903,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuRename(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuRename(Sender: TObject);
 var
   item: TFileItem;
   newName, newPath: string;
@@ -1808,7 +1926,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuDelete(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuDelete(Sender: TObject);
 var
   items: TFileItemArray;
   paths: array of string;
@@ -1854,7 +1972,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuDeletePermanent(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuDeletePermanent(Sender: TObject);
 var
   items: TFileItemArray;
   paths: array of string;
@@ -1909,7 +2027,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuSelectAll(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuSelectAll(Sender: TObject);
 begin
   if FViewMode = fsvmList then
   begin
@@ -1921,55 +2039,75 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.MenuToggleHidden(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuToggleHidden(Sender: TObject);
 begin
   FModel.ShowHidden := not FModel.ShowHidden;
   if Sender <> nil then
-    Sender.Checked := FModel.ShowHidden;
+    TFtMenuItem(Sender).Checked := FModel.ShowHidden;
   NavigateTo(FModel.CurrentPath, False);
 end;
 
-procedure TFileSamaWindow.MenuRefresh(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuAutoFitColumns(Sender: TObject);
+begin
+  if FFileTable <> nil then
+    FFileTable.AutoFitColumns();
+end;
+
+procedure TFileSamaWindow.MenuResetColumns(Sender: TObject);
+var
+  i: Integer;
+begin
+  if FFileTable <> nil then
+  begin
+    for i := 0 to 3 do
+    begin
+      if i < FFileTable.ColumnCount then
+        FFileTable.ColumnWidths[i] := DEFAULT_COL_WIDTHS[i];
+    end;
+  end;
+end;
+
+procedure TFileSamaWindow.MenuRefresh(Sender: TObject);
 begin
   ActionRefresh(nil);
 end;
 
-procedure TFileSamaWindow.MenuGoHome(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuGoHome(Sender: TObject);
 begin
   NavigateTo(GetHomeDir(), True);
 end;
 
-procedure TFileSamaWindow.MenuGoDesktop(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuGoDesktop(Sender: TObject);
 begin
   NavigateTo(GetDesktopDir(), True);
 end;
 
-procedure TFileSamaWindow.MenuGoDocuments(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuGoDocuments(Sender: TObject);
 begin
   NavigateTo(GetDocumentsDir(), True);
 end;
 
-procedure TFileSamaWindow.MenuGoDownloads(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuGoDownloads(Sender: TObject);
 begin
   NavigateTo(GetDownloadsDir(), True);
 end;
 
-procedure TFileSamaWindow.MenuGoParent(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuGoParent(Sender: TObject);
 begin
   NavigateTo(GetParentPath(FModel.CurrentPath), True);
 end;
 
-procedure TFileSamaWindow.MenuGoRoot(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuGoRoot(Sender: TObject);
 begin
   NavigateTo('/', True);
 end;
 
-procedure TFileSamaWindow.MenuOpenTerminal(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuOpenTerminal(Sender: TObject);
 begin
   LaunchTerminalAt(FModel.CurrentPath);
 end;
 
-procedure TFileSamaWindow.MenuAbout(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuAbout(Sender: TObject);
 begin
   TFtMessageDialog.ShowMessage('Samarinda Files (filesama)' + LineEnding +
                                'FTML Desktop File Manager' + LineEnding +
@@ -1977,7 +2115,7 @@ begin
                                'About Filesama');
 end;
 
-procedure TFileSamaWindow.MenuOpenSelection(Sender: TFtMenuItem);
+procedure TFileSamaWindow.MenuOpenSelection(Sender: TObject);
 var
   item: TFileItem;
 begin

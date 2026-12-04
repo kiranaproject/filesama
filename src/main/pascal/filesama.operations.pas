@@ -71,15 +71,15 @@ type
     FConflictTask          : TFileOperationTask;
 
     procedure ResolveControls();
-    procedure HandlePrimaryPause(Sender: TFtButton);
-    procedure HandlePrimaryCancel(Sender: TFtButton);
-    procedure HandleSecondaryPause(Sender: TFtButton);
-    procedure HandleSecondaryCancel(Sender: TFtButton);
-    procedure HandleConflictReplace(Sender: TFtButton);
-    procedure HandleConflictSkip(Sender: TFtButton);
-    procedure HandleConflictRename(Sender: TFtButton);
-    procedure HandleCloseClick(Sender: TFtButton);
-    procedure HandleGraphPaint(Sender: TFtDrawingArea; Canvas: TFtCanvas);
+    procedure HandlePrimaryPause(Sender: TObject);
+    procedure HandlePrimaryCancel(Sender: TObject);
+    procedure HandleSecondaryPause(Sender: TObject);
+    procedure HandleSecondaryCancel(Sender: TObject);
+    procedure HandleConflictReplace(Sender: TObject);
+    procedure HandleConflictSkip(Sender: TObject);
+    procedure HandleConflictRename(Sender: TObject);
+    procedure HandleCloseClick(Sender: TObject);
+    procedure HandleGraphPaint(Sender: TObject; Canvas: TFtCanvas);
     procedure AdjustWindowDimensions();
   public
     constructor Create(AParentWindow: TFtWindow = nil); reintroduce;
@@ -87,7 +87,7 @@ type
 
     procedure CenterOnScreen();
     procedure UpdateFromTasks(ATasks: TFPList);
-    procedure HandleToggleDetails(Sender: TFtButton);
+    procedure HandleToggleDetails(Sender: TObject);
 
     property CardPrimary: TFtContainer read FCardPrimary;
     property CardSecondary: TFtContainer read FCardSecondary;
@@ -391,53 +391,53 @@ begin
     FBtnCloseAll := nil;
 end;
 
-procedure TFileOperationsDialog.HandlePrimaryPause(Sender: TFtButton);
+procedure TFileOperationsDialog.HandlePrimaryPause(Sender: TObject);
 begin
   if (FPrimaryTask <> nil) and (FPrimaryTask.WorkerThread <> nil) then
   begin
     if FPrimaryTask.Status = fosPaused then
     begin
       FPrimaryTask.WorkerThread.Resume();
-      if FBtnPrimaryPause <> nil then FBtnPrimaryPause.Caption := 'Pause';
+      if FBtnPrimaryPause <> nil then FBtnPrimaryPause.Text := 'Pause';
     end
     else if FPrimaryTask.Status = fosRunning then
     begin
       FPrimaryTask.WorkerThread.Pause();
-      if FBtnPrimaryPause <> nil then FBtnPrimaryPause.Caption := 'Resume';
+      if FBtnPrimaryPause <> nil then FBtnPrimaryPause.Text := 'Resume';
     end;
   end;
 end;
 
-procedure TFileOperationsDialog.HandlePrimaryCancel(Sender: TFtButton);
+procedure TFileOperationsDialog.HandlePrimaryCancel(Sender: TObject);
 begin
   if (FPrimaryTask <> nil) and (FPrimaryTask.WorkerThread <> nil) then
     FPrimaryTask.WorkerThread.Cancel();
 end;
 
-procedure TFileOperationsDialog.HandleSecondaryPause(Sender: TFtButton);
+procedure TFileOperationsDialog.HandleSecondaryPause(Sender: TObject);
 begin
   if (FSecondaryTask <> nil) and (FSecondaryTask.WorkerThread <> nil) then
   begin
     if FSecondaryTask.Status = fosPaused then
     begin
       FSecondaryTask.WorkerThread.Resume();
-      if FBtnSecondaryPause <> nil then FBtnSecondaryPause.Caption := 'Pause';
+      if FBtnSecondaryPause <> nil then FBtnSecondaryPause.Text := 'Pause';
     end
     else if FSecondaryTask.Status = fosRunning then
     begin
       FSecondaryTask.WorkerThread.Pause();
-      if FBtnSecondaryPause <> nil then FBtnSecondaryPause.Caption := 'Resume';
+      if FBtnSecondaryPause <> nil then FBtnSecondaryPause.Text := 'Resume';
     end;
   end;
 end;
 
-procedure TFileOperationsDialog.HandleSecondaryCancel(Sender: TFtButton);
+procedure TFileOperationsDialog.HandleSecondaryCancel(Sender: TObject);
 begin
   if (FSecondaryTask <> nil) and (FSecondaryTask.WorkerThread <> nil) then
     FSecondaryTask.WorkerThread.Cancel();
 end;
 
-procedure TFileOperationsDialog.HandleConflictReplace(Sender: TFtButton);
+procedure TFileOperationsDialog.HandleConflictReplace(Sender: TObject);
 var
   applyAll: Boolean;
 begin
@@ -451,7 +451,7 @@ begin
   end;
 end;
 
-procedure TFileOperationsDialog.HandleConflictSkip(Sender: TFtButton);
+procedure TFileOperationsDialog.HandleConflictSkip(Sender: TObject);
 var
   applyAll: Boolean;
 begin
@@ -465,7 +465,7 @@ begin
   end;
 end;
 
-procedure TFileOperationsDialog.HandleConflictRename(Sender: TFtButton);
+procedure TFileOperationsDialog.HandleConflictRename(Sender: TObject);
 var
   applyAll: Boolean;
 begin
@@ -479,22 +479,22 @@ begin
   end;
 end;
 
-procedure TFileOperationsDialog.HandleCloseClick(Sender: TFtButton);
+procedure TFileOperationsDialog.HandleCloseClick(Sender: TObject);
 begin
   Hide();
 end;
 
-procedure TFileOperationsDialog.HandleToggleDetails(Sender: TFtButton);
+procedure TFileOperationsDialog.HandleToggleDetails(Sender: TObject);
 begin
   FDetailsExpanded := not FDetailsExpanded;
   if FDetailsExpanded then
   begin
-    if FBtnDetailsToggle <> nil then FBtnDetailsToggle.Caption := 'Fewer details ⌃';
+    if FBtnDetailsToggle <> nil then FBtnDetailsToggle.Text := 'Fewer details ⌃';
     if FCardDetails <> nil then FCardDetails.Visible := True;
   end
   else
   begin
-    if FBtnDetailsToggle <> nil then FBtnDetailsToggle.Caption := 'More details ⌄';
+    if FBtnDetailsToggle <> nil then FBtnDetailsToggle.Text := 'More details ⌄';
     if FCardDetails <> nil then FCardDetails.Visible := False;
   end;
   AdjustWindowDimensions();
@@ -525,7 +525,7 @@ begin
   end;
 end;
 
-procedure TFileOperationsDialog.HandleGraphPaint(Sender: TFtDrawingArea; Canvas: TFtCanvas);
+procedure TFileOperationsDialog.HandleGraphPaint(Sender: TObject; Canvas: TFtCanvas);
 var
   areaX, areaY, viewW, viewH: Integer;
   history: array[0..59] of Double;
@@ -539,10 +539,10 @@ var
 begin
   if (Canvas = nil) or (Sender = nil) then Exit;
 
-  areaX := Sender.X;
-  areaY := Sender.Y;
-  viewW := Sender.Width;
-  viewH := Sender.Height;
+  areaX := TFtDrawingArea(Sender).X;
+  areaY := TFtDrawingArea(Sender).Y;
+  viewW := TFtDrawingArea(Sender).Width;
+  viewH := TFtDrawingArea(Sender).Height;
 
   // 1. Background frame: subtle rounded card
   Canvas.DrawRoundedRect(areaX, areaY, viewW, viewH, 6.0, 0.96, 0.97, 0.98, 1.0);
@@ -736,9 +736,9 @@ begin
       begin
         FBtnPrimaryPause.Visible := True;
         if FPrimaryTask.Status = fosPaused then
-          FBtnPrimaryPause.Caption := 'Resume'
+          FBtnPrimaryPause.Text := 'Resume'
         else
-          FBtnPrimaryPause.Caption := 'Pause';
+          FBtnPrimaryPause.Text := 'Pause';
       end;
     end;
 
@@ -804,9 +804,9 @@ begin
       begin
         FBtnSecondaryPause.Visible := True;
         if FSecondaryTask.Status = fosPaused then
-          FBtnSecondaryPause.Caption := 'Resume'
+          FBtnSecondaryPause.Text := 'Resume'
         else
-          FBtnSecondaryPause.Caption := 'Pause';
+          FBtnSecondaryPause.Text := 'Pause';
       end;
     end;
 

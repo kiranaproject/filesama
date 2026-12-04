@@ -77,16 +77,16 @@ type
     procedure PopulateMultiple(const APaths: array of string; const ANames: array of string);
 
     // Event Handlers
-    procedure HandleAccessComboChange(Sender: TFtComboBox; SelectedIndex: Integer; const Text: string);
-    procedure HandleExecutableChange(Sender: TFtCheckBox; Checked: Boolean);
-    procedure HandleOctalChange(Sender: TFtWidget; const Text: string);
-    procedure HandleApplyEnclosedClick(Sender: TFtButton);
-    procedure HandleSetDefaultClick(Sender: TFtButton);
-    procedure HandleAddCustomClick(Sender: TFtButton);
-    procedure HandleCancelClick(Sender: TFtButton);
-    procedure HandleApplyClick(Sender: TFtButton);
-    procedure HandleOkClick(Sender: TFtButton);
-    procedure HandleKey(Sender: TFtWindow; AKey: LongWord; AIsDown: Boolean);
+    procedure HandleAccessComboChange(Sender: TObject; SelectedIndex: Integer; const Text: string);
+    procedure HandleExecutableChange(Sender: TObject; Checked: Boolean);
+    procedure HandleOctalChange(Sender: TObject; const Text: string);
+    procedure HandleApplyEnclosedClick(Sender: TObject);
+    procedure HandleSetDefaultClick(Sender: TObject);
+    procedure HandleAddCustomClick(Sender: TObject);
+    procedure HandleCancelClick(Sender: TObject);
+    procedure HandleApplyClick(Sender: TObject);
+    procedure HandleOkClick(Sender: TObject);
+    procedure HandleKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
     procedure HandleSizeProgress(Sender: TObject; ATotalBytes, AFileCount, ADirCount: Int64; AIsFinished: Boolean);
     procedure HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
 
@@ -648,7 +648,7 @@ begin
   Result := m;
 end;
 
-procedure TFilePropertiesDialog.HandleAccessComboChange(Sender: TFtComboBox; SelectedIndex: Integer; const Text: string);
+procedure TFilePropertiesDialog.HandleAccessComboChange(Sender: TObject; SelectedIndex: Integer; const Text: string);
 var
   m: mode_t;
 begin
@@ -665,7 +665,7 @@ begin
   end;
 end;
 
-procedure TFilePropertiesDialog.HandleExecutableChange(Sender: TFtCheckBox; Checked: Boolean);
+procedure TFilePropertiesDialog.HandleExecutableChange(Sender: TObject; Checked: Boolean);
 var
   m: mode_t;
 begin
@@ -682,7 +682,7 @@ begin
   end;
 end;
 
-procedure TFilePropertiesDialog.HandleOctalChange(Sender: TFtWidget; const Text: string);
+procedure TFilePropertiesDialog.HandleOctalChange(Sender: TObject; const Text: string);
 var
   newMode: mode_t;
 begin
@@ -697,7 +697,7 @@ var
   i, rowIdx: Integer;
 begin
   if FTblApps = nil then Exit;
-  FTblApps.ClearRows();
+  FTblApps.Clear();
 
   if FIsDirectory or (FMimeType = '') then
   begin
@@ -727,7 +727,7 @@ begin
     FTblApps.SelectedRow := 0;
 end;
 
-procedure TFilePropertiesDialog.HandleSetDefaultClick(Sender: TFtButton);
+procedure TFilePropertiesDialog.HandleSetDefaultClick(Sender: TObject);
 var
   selRow: Integer;
   targetApp: TXdgDesktopApp;
@@ -745,7 +745,7 @@ begin
   end;
 end;
 
-procedure TFilePropertiesDialog.HandleAddCustomClick(Sender: TFtButton);
+procedure TFilePropertiesDialog.HandleAddCustomClick(Sender: TObject);
 var
   customCmd: string;
 begin
@@ -757,7 +757,7 @@ begin
     FLblDefaultStatus.Text := 'Custom association saved';
 end;
 
-procedure TFilePropertiesDialog.HandleApplyEnclosedClick(Sender: TFtButton);
+procedure TFilePropertiesDialog.HandleApplyEnclosedClick(Sender: TObject);
 var
   i: Integer;
 
@@ -865,25 +865,25 @@ begin
   FInitialMode := FStagedMode;
 end;
 
-procedure TFilePropertiesDialog.HandleCancelClick(Sender: TFtButton);
+procedure TFilePropertiesDialog.HandleCancelClick(Sender: TObject);
 begin
   ModalResult := FT_MODAL_CANCEL;
   Hide();
 end;
 
-procedure TFilePropertiesDialog.HandleApplyClick(Sender: TFtButton);
+procedure TFilePropertiesDialog.HandleApplyClick(Sender: TObject);
 begin
   ApplyChanges();
 end;
 
-procedure TFilePropertiesDialog.HandleOkClick(Sender: TFtButton);
+procedure TFilePropertiesDialog.HandleOkClick(Sender: TObject);
 begin
   ApplyChanges();
   ModalResult := FT_MODAL_OK;
   Hide();
 end;
 
-procedure TFilePropertiesDialog.HandleKey(Sender: TFtWindow; AKey: LongWord; AIsDown: Boolean);
+procedure TFilePropertiesDialog.HandleKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
 begin
   if not AIsDown then Exit;
   if AKey = $FF1B then // Escape
