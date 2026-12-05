@@ -51,9 +51,19 @@ function  PasteClipboard(const ADestDir: string): Integer;
 function  PasteClipboardAsync(const ADestDir: string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
 function  TrashItemsAsync(const APaths: array of string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
 function  DeleteItemsAsync(const APaths: array of string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
+function  TransferItemsAsync(const AOpType: string; const ASources: array of string;
+                             const ADestDir: string; const ACollision: string;
+                             out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
+function  CopyOrMoveItemSync(const ASrcPath, ADestDir: string; AMove: Boolean): Boolean;
+function  AreSameFilesystem(const APathA, APathB: string): Boolean;
+function  CreateSymlink(const ATargetPath, ADestDir: string; out ALinkPath: string): Boolean;
 
 { FreeDesktop Trash Specification (~/.local/share/Trash) }
+function  IsTrashPath(const APath: string): Boolean;
+function  GetTrashInfoOriginalPath(const AInfoFile: string): string;
 function  TrashItem(const APath: string): Boolean;
+function  RestoreTrashItem(const ATrashedFilePath: string; out ARestoredPath: string): Boolean;
+function  RestoreTrashItems(const APaths: array of string): Integer;
 function  DeletePermanently(const APath: string): Boolean;
 function  GetTrashItemCount(): Integer;
 function  EmptyTrash(): Boolean;
@@ -618,6 +628,249 @@ begin
   end;
 end;
 
+function CleanPathSlashes(const APath: string): string;
+begin
+  Result := APath;
+  while (Length(Result) > 1) and (Result[Length(Result)] = '/') do
+    SetLength(Result, Length(Result) - 1);
+end;
+
+function IsTrashPath(const APath: string): Boolean;
+var
+  cleanP, trashFiles: string;
+begin
+  cleanP := CleanPathSlashes(APath);
+  trashFiles := CleanPathSlashes(GetTrashFilesDir());
+  Result := (cleanP = trashFiles) or
+            (Copy(cleanP, 1, Length(trashFiles) + 1) = trashFiles + '/');
+end;
+
+function DecodePercentUtf8(const S: string): string;
+var
+  i: Integer;
+  b: Byte;
+  hexStr: string;
+begin
+  Result := '';
+  i := 1;
+  while i <= Length(S) do
+  begin
+    if (S[i] = '%') and (i + 2 <= Length(S)) then
+    begin
+      hexStr := Copy(S, i + 1, 2);
+      b := StrToIntDef('$' + hexStr, -1);
+      if (b >= 0) and (b <= 255) then
+      begin
+        Result := Result + Chr(b);
+        Inc(i, 3);
+        Continue;
+      end;
+    end;
+    Result := Result + S[i];
+    Inc(i);
+  end;
+end;
+
+function GetTrashInfoOriginalPath(const AInfoFile: string): string;
+var
+  sl: TStringList;
+  i: Integer;
+  line, rawPath: string;
+  inTrashInfo: Boolean;
+begin
+  Result := '';
+  if not FileExists(AInfoFile) then Exit;
+
+  sl := TStringList.Create();
+  try
+    sl.LoadFromFile(AInfoFile);
+    inTrashInfo := False;
+    for i := 0 to sl.Count - 1 do
+    begin
+      line := TrimRight(sl[i]);
+      if line = '[Trash Info]' then
+      begin
+        inTrashInfo := True;
+        Continue;
+      end;
+      if (Length(line) > 0) and (line[1] = '[') then
+        inTrashInfo := False;
+      if inTrashInfo and (Copy(line, 1, 5) = 'Path=') then
+      begin
+        rawPath := Copy(line, 6, Length(line) - 5);
+        Result := DecodePercentUtf8(rawPath);
+        if (Result <> '') and (Result[1] <> '/') then
+          Result := CleanPathSlashes(GetTrashDir()) + '/' + Result;
+        Exit;
+      end;
+    end;
+  finally
+    sl.Free();
+  end;
+end;
+
+function RestoreTrashItem(const ATrashedFilePath: string; out ARestoredPath: string): Boolean;
+var
+  cleanSrc, itemName, infoFile, origPath, origParent, origName, targetDest: string;
+begin
+  Result := False;
+  ARestoredPath := '';
+  cleanSrc := CleanPathSlashes(ATrashedFilePath);
+  if not FileExists(cleanSrc) and not DirectoryExists(cleanSrc) then Exit;
+
+  itemName := ExtractFileName(cleanSrc);
+  infoFile := CleanPathSlashes(GetTrashInfoDir()) + '/' + itemName + '.trashinfo';
+
+  origPath := GetTrashInfoOriginalPath(infoFile);
+  if origPath = '' then
+    origPath := CleanPathSlashes(GetHomeDir()) + '/' + itemName;
+
+  origParent := ExtractFileDir(CleanPathSlashes(origPath));
+  if origParent = '' then
+    origParent := '/';
+  origName := ExtractFileName(CleanPathSlashes(origPath));
+  if origName = '' then
+    origName := itemName;
+
+  if not DirectoryExists(origParent) then
+  begin
+    if not ForceDirectories(origParent) then Exit(False);
+  end;
+
+  if FileExists(origPath) or DirectoryExists(origPath) then
+    targetDest := MakeUniqueDestination(origParent, origName)
+  else
+    targetDest := CleanPathSlashes(origParent) + '/' + origName;
+
+  if not RenameFile(cleanSrc, targetDest) then
+  begin
+    if DirectoryExists(cleanSrc) then
+    begin
+      if not CopyDirectoryInternal(cleanSrc, targetDest) then Exit(False);
+      DeletePermanently(cleanSrc);
+    end
+    else
+    begin
+      if not CopyFileInternal(cleanSrc, targetDest) then Exit(False);
+      DeleteFile(cleanSrc);
+    end;
+  end;
+
+  if FileExists(infoFile) then
+    DeleteFile(infoFile);
+
+  ARestoredPath := targetDest;
+  Result := True;
+end;
+
+function RestoreTrashItems(const APaths: array of string): Integer;
+var
+  i: Integer;
+  restored: string;
+begin
+  Result := 0;
+  for i := 0 to High(APaths) do
+  begin
+    if RestoreTrashItem(APaths[i], restored) then
+      Inc(Result);
+  end;
+end;
+
+function AreSameFilesystem(const APathA, APathB: string): Boolean;
+var
+  pA, pB, parent: string;
+  stA, stB: Stat;
+begin
+  Result := False;
+  pA := CleanPathSlashes(APathA);
+  pB := CleanPathSlashes(APathB);
+
+  while (pA <> '') and (FpStat(pA, stA) <> 0) do
+  begin
+    parent := ExtractFileDir(pA);
+    if parent = pA then Break;
+    pA := parent;
+  end;
+  while (pB <> '') and (FpStat(pB, stB) <> 0) do
+  begin
+    parent := ExtractFileDir(pB);
+    if parent = pB then Break;
+    pB := parent;
+  end;
+
+  if (FpStat(pA, stA) = 0) and (FpStat(pB, stB) = 0) then
+    Result := (stA.st_dev = stB.st_dev);
+end;
+
+function CreateSymlink(const ATargetPath, ADestDir: string; out ALinkPath: string): Boolean;
+var
+  cleanTarget, cleanDest, linkName: string;
+begin
+  Result := False;
+  ALinkPath := '';
+  cleanTarget := CleanPathSlashes(ATargetPath);
+  cleanDest := CleanPathSlashes(ADestDir);
+  if not DirectoryExists(cleanDest) then Exit;
+
+  linkName := ExtractFileName(cleanTarget);
+  if linkName = '' then Exit;
+
+  ALinkPath := cleanDest + '/' + linkName;
+  if FileExists(ALinkPath) or DirectoryExists(ALinkPath) then
+    ALinkPath := MakeUniqueDestination(cleanDest, linkName);
+
+  Result := (fpsymlink(PChar(cleanTarget), PChar(ALinkPath)) = 0);
+end;
+
+function CopyOrMoveItemSync(const ASrcPath, ADestDir: string; AMove: Boolean): Boolean;
+var
+  cleanSrc, cleanDest, itemName, targetDest: string;
+begin
+  Result := False;
+  cleanSrc := CleanPathSlashes(ASrcPath);
+  cleanDest := CleanPathSlashes(ADestDir);
+  if not DirectoryExists(cleanDest) then Exit;
+  if not FileExists(cleanSrc) and not DirectoryExists(cleanSrc) then Exit;
+
+  // Guard moving a folder into itself or its own parent unchanged
+  itemName := ExtractFileName(cleanSrc);
+  if (cleanDest = CleanPathSlashes(ExtractFileDir(cleanSrc))) and AMove then
+    Exit(False);
+
+  targetDest := cleanDest + '/' + itemName;
+  if FileExists(targetDest) or DirectoryExists(targetDest) then
+    targetDest := MakeUniqueDestination(cleanDest, itemName);
+
+  if AMove then
+  begin
+    if RenameFile(cleanSrc, targetDest) then
+      Exit(True);
+    if DirectoryExists(cleanSrc) then
+    begin
+      if CopyDirectoryInternal(cleanSrc, targetDest) then
+      begin
+        DeletePermanently(cleanSrc);
+        Result := True;
+      end;
+    end
+    else
+    begin
+      if CopyFileInternal(cleanSrc, targetDest) then
+      begin
+        DeleteFile(cleanSrc);
+        Result := True;
+      end;
+    end;
+  end
+  else
+  begin
+    if DirectoryExists(cleanSrc) then
+      Result := CopyDirectoryInternal(cleanSrc, targetDest)
+    else
+      Result := CopyFileInternal(cleanSrc, targetDest);
+  end;
+end;
+
 function PasteClipboard(const ADestDir: string): Integer;
 var
   paths: TStringArray;
@@ -671,12 +924,44 @@ begin
     FtApp().ClipboardText := '';
 end;
 
+function TransferItemsAsync(const AOpType: string; const ASources: array of string;
+                            const ADestDir: string; const ACollision: string;
+                            out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
+var
+  client: TFileOpsIpcClient;
+  ownsClient: Boolean;
+begin
+  AJobId := '';
+  Result := False;
+  if Length(ASources) = 0 then Exit;
+
+  if AClient <> nil then
+  begin
+    client := AClient;
+    ownsClient := False;
+  end
+  else
+  begin
+    client := TFileOpsIpcClient.Create();
+    ownsClient := True;
+  end;
+
+  try
+    if client.EnsureServerRunning() then
+    begin
+      AJobId := client.EnqueueOperation(AOpType, ASources, ADestDir, ACollision);
+      Result := (AJobId <> '');
+    end;
+  finally
+    if ownsClient then
+      client.Free();
+  end;
+end;
+
 function PasteClipboardAsync(const ADestDir: string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
 var
   paths: TStringArray;
   isCut: Boolean;
-  client: TFileOpsIpcClient;
-  ownsClient: Boolean;
   opType: string;
   i: Integer;
   srcArr: array of string;
@@ -696,93 +981,19 @@ begin
   for i := 0 to Length(paths) - 1 do
     srcArr[i] := paths[i];
 
-  if AClient <> nil then
-  begin
-    client := AClient;
-    ownsClient := False;
-  end
-  else
-  begin
-    client := TFileOpsIpcClient.Create();
-    ownsClient := True;
-  end;
-
-  try
-    if client.EnsureServerRunning() then
-    begin
-      AJobId := client.EnqueueOperation(opType, srcArr, ADestDir, 'prompt');
-      Result := (AJobId <> '');
-      if Result and isCut then
-        FtApp().ClipboardText := '';
-    end;
-  finally
-    if ownsClient then
-      client.Free();
-  end;
+  Result := TransferItemsAsync(opType, srcArr, ADestDir, 'prompt', AJobId, AClient);
+  if Result and isCut then
+    FtApp().ClipboardText := '';
 end;
 
 function TrashItemsAsync(const APaths: array of string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
-var
-  client: TFileOpsIpcClient;
-  ownsClient: Boolean;
 begin
-  AJobId := '';
-  Result := False;
-  if Length(APaths) = 0 then Exit;
-
-  if AClient <> nil then
-  begin
-    client := AClient;
-    ownsClient := False;
-  end
-  else
-  begin
-    client := TFileOpsIpcClient.Create();
-    ownsClient := True;
-  end;
-
-  try
-    if client.EnsureServerRunning() then
-    begin
-      AJobId := client.EnqueueOperation('trash', APaths, '', 'skip');
-      Result := (AJobId <> '');
-    end;
-  finally
-    if ownsClient then
-      client.Free();
-  end;
+  Result := TransferItemsAsync('trash', APaths, '', 'skip', AJobId, AClient);
 end;
 
 function DeleteItemsAsync(const APaths: array of string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
-var
-  client: TFileOpsIpcClient;
-  ownsClient: Boolean;
 begin
-  AJobId := '';
-  Result := False;
-  if Length(APaths) = 0 then Exit;
-
-  if AClient <> nil then
-  begin
-    client := AClient;
-    ownsClient := False;
-  end
-  else
-  begin
-    client := TFileOpsIpcClient.Create();
-    ownsClient := True;
-  end;
-
-  try
-    if client.EnsureServerRunning() then
-    begin
-      AJobId := client.EnqueueOperation('delete', APaths, '', 'skip');
-      Result := (AJobId <> '');
-    end;
-  finally
-    if ownsClient then
-      client.Free();
-  end;
+  Result := TransferItemsAsync('delete', APaths, '', 'skip', AJobId, AClient);
 end;
 
 function RunShellCommand(const ACmd: string; out AOutput: string): Boolean;

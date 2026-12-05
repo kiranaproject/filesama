@@ -83,7 +83,7 @@ Container {
     width: 190;
     padding: 0;
     drawFrame: false;
-    style: "background-color: #f6f8fa; border: none; box-shadow: none;";
+    style: "border: none; box-shadow: none;";
 
     TreeView {
       id: placesTree;
@@ -156,10 +156,28 @@ Container {
     padding: 0;
     drawFrame: false;
 
+    // ── Pill Tab Strip (auto-hidden when 1 tab open) ──
+    Notebook {
+      id: tabNotebook;
+      anchors.top: parent.top;
+      anchors.topMargin: 0;
+      anchors.left: parent.left;
+      anchors.leftMargin: 8;
+      anchors.right: parent.right;
+      anchors.rightMargin: 8;
+      height: 0;
+      tabHeight: 34;
+      minTabWidth: 96;
+      maxTabWidth: 210;
+      visible: false;
+      drawFrame: false;
+      style: "background: transparent; border: none;";
+    }
+
     // ── Navigation Toolbar ──
     Container {
       id: toolBar;
-      anchors.top: parent.top;
+      anchors.top: tabNotebook.bottom;
       anchors.topMargin: 4;
       anchors.left: parent.left;
       anchors.leftMargin: 8;
@@ -243,10 +261,58 @@ Container {
       }
     }
 
+    // ── Contextual Trash Action Banner ──
+    Container {
+      id: trashBanner;
+      anchors.top: toolBar.bottom;
+      anchors.topMargin: 0;
+      anchors.left: parent.left;
+      anchors.leftMargin: 8;
+      anchors.right: parent.right;
+      anchors.rightMargin: 8;
+      height: 0;
+      visible: false;
+      styleClass: "trash-banner";
+      drawFrame: false;
+
+      Label {
+        id: trashBannerLabel;
+        anchors.left: parent.left;
+        anchors.leftMargin: 12;
+        anchors.verticalCenter: parent.verticalCenter;
+        width: 360;
+        height: 22;
+        text: "Trash";
+        styleClass: "trash-banner-text";
+      }
+
+      Button {
+        id: btnTrashRestore;
+        anchors.right: btnTrashEmpty.left;
+        anchors.rightMargin: 8;
+        anchors.verticalCenter: parent.verticalCenter;
+        width: 124;
+        height: 28;
+        text: "Restore";
+        styleClass: "ops-btn";
+      }
+
+      Button {
+        id: btnTrashEmpty;
+        anchors.right: parent.right;
+        anchors.rightMargin: 10;
+        anchors.verticalCenter: parent.verticalCenter;
+        width: 108;
+        height: 28;
+        text: "Empty Trash";
+        styleClass: "ops-btn-danger";
+      }
+    }
+
     // ── File Table ──
     Table {
       id: fileTable;
-      anchors.top: toolBar.bottom;
+      anchors.top: trashBanner.bottom;
       anchors.topMargin: 4;
       anchors.left: parent.left;
       anchors.right: parent.right;
@@ -284,7 +350,7 @@ Container {
     // ── File Grid (Icon View) ──
     IconView {
       id: fileGrid;
-      anchors.top: toolBar.bottom;
+      anchors.top: trashBanner.bottom;
       anchors.topMargin: 4;
       anchors.left: parent.left;
       anchors.right: parent.right;
@@ -327,7 +393,7 @@ Container {
       height: 20;
       text: "";
       font: "Sans 9";
-      color: "#6c7086";
+      styleClass: "muted-label";
       alignment: "right";
     }
   }
@@ -338,6 +404,14 @@ Container {
     MenuItem {
       id: ctxOpenItem;
       text: "Open";
+    }
+    MenuItem {
+      id: ctxOpenNewTabItem;
+      text: "Open in New Tab";
+    }
+    MenuItem {
+      id: ctxRestoreItem;
+      text: "Restore";
     }
     MenuItem {
       id: ctxOpenTerminalItem;

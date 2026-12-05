@@ -12,7 +12,7 @@ uses
   ftpas, ftpas.api, ftpas.types, ftpas.app, ftpas.canvas, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.menus, ftpas.views,
   Floria.Image.Core,
-  FileSama.Model, FileSama.Ops, FileSama.Window,
+  FileSama.Model, FileSama.Ops, FileSama.Window, FileSama.Properties, FileSama.Operations, FileSama.Styles,
   FileSama.Thumbnail.Xdg, FileSama.Thumbnail.Service;
 
 type
@@ -40,6 +40,11 @@ type
     procedure TestAsyncPasteOperations();
     procedure TestDynamicIconCaching();
     procedure TestGridThumbnailIntegration();
+    procedure TestDarkModeSidebarAndDialogs();
+    procedure TestMultiTabAutoHideAndIsolation();
+    procedure TestTabShortcutsAndClose();
+    procedure TestTrashBannerAndRestoreAction();
+    procedure TestDropRoutingAndInotifyPreservation();
   end;
 
 implementation
@@ -670,6 +675,229 @@ begin
     AssertEquals('Reloaded ViewMode is List', Ord(fsvmList), Ord(win3.ViewMode));
   finally
     win3.Free();
+  end;
+end;
+
+procedure TFileWindowTest.TestDarkModeSidebarAndDialogs();
+var
+  origDark: Boolean;
+  sidebarW, statusRightW, propsRootW, propsBottomW, opsCardW, opsConflictW: TFtWidget;
+  propsDlg: TFilePropertiesDialog;
+  opsDlg: TFileOperationsDialog;
+begin
+  origDark := FtApp().DarkMode;
+  try
+    FtApp().DarkMode := True;
+    ApplyFileSamaStyles();
+
+    sidebarW := FWindow.FindWidget('sidebar');
+    AssertNotNull('sidebar widget resolves in dark mode', sidebarW);
+    AssertEquals('sidebar has no hardcoded light background', 0, Pos('#f6f8fa', LowerCase(sidebarW.Style)));
+
+    statusRightW := FWindow.FindWidget('statusRight');
+    AssertNotNull('statusRight widget resolves in dark mode', statusRightW);
+    AssertEquals('statusRight uses muted-label class', 'muted-label', statusRightW.StyleClass);
+
+    propsDlg := TFilePropertiesDialog.Create(FTestDir, FWindow);
+    try
+      propsRootW := propsDlg.FindWidget('root');
+      propsBottomW := propsDlg.FindWidget('bottomBar');
+      AssertNotNull('Properties root exists', propsRootW);
+      AssertNotNull('Properties bottomBar exists', propsBottomW);
+      AssertEquals('Properties root uses dialog-root class', 'dialog-root', propsRootW.StyleClass);
+      AssertEquals('Properties bottomBar uses props-bottom-bar class', 'props-bottom-bar', propsBottomW.StyleClass);
+      AssertEquals('Properties root has no inline light style', '', propsRootW.Style);
+      AssertEquals('Properties bottomBar has no inline light style', '', propsBottomW.Style);
+    finally
+      propsDlg.Free();
+    end;
+
+    opsDlg := TFileOperationsDialog.Create(FWindow);
+    try
+      opsCardW := opsDlg.FindWidget('taskCardPrimary');
+      opsConflictW := opsDlg.FindWidget('conflictCard');
+      AssertNotNull('Operations primary card exists', opsCardW);
+      AssertNotNull('Operations conflict card exists', opsConflictW);
+      AssertEquals('Operations primary card uses ops-card class', 'ops-card', opsCardW.StyleClass);
+      AssertEquals('Operations conflict card uses ops-conflict-card class', 'ops-conflict-card', opsConflictW.StyleClass);
+      AssertEquals('Operations primary card has no inline light style', '', opsCardW.Style);
+      AssertEquals('Operations conflict card has no inline light style', '', opsConflictW.Style);
+    finally
+      opsDlg.Free();
+    end;
+
+    FtApp().DarkMode := False;
+    AssertFalse('DarkMode can toggle back to light mode', FtApp().DarkMode);
+  finally
+    FtApp().DarkMode := origDark;
+  end;
+end;
+
+procedure TFileWindowTest.TestMultiTabAutoHideAndIsolation();
+var
+  subA, subB: string;
+begin
+  subA := FTestDir + '/subfolder_alpha';
+  subB := FTestDir + '/subfolder_beta';
+
+  // At startup with 1 tab, tab strip is auto-hidden
+  AssertEquals('Initial TabCount is 1', 1, FWindow.TabCount);
+  AssertNotNull('TabNotebook resolves from FTML', FWindow.TabNotebook);
+  AssertFalse('TabNotebook auto-hidden with 1 tab', FWindow.TabNotebook.Visible);
+
+  // Set filter on tab 0 before opening tab 1
+  FWindow.SearchEntry.Text := 'alpha';
+  FWindow.HandleSearchChange(FWindow.SearchEntry, 'alpha');
+  AssertEquals('Tab 0 filtered to 1 item', 1, FWindow.FileTable.RowCount);
+
+  // Opening a 2nd tab reveals pill tab strip and starts clean
+  FWindow.OpenNewTab(subA, True);
+  AssertEquals('TabCount is 2', 2, FWindow.TabCount);
+  AssertTrue('TabNotebook revealed with 2 tabs', FWindow.TabNotebook.Visible);
+  AssertEquals('Active tab is 1', 1, FWindow.ActiveTabIndex);
+  AssertEquals('Active tab path is subA', subA, FWindow.CurrentPath);
+  AssertEquals('Filter query reset cleanly in new tab', '', FWindow.SearchEntry.Text);
+
+  // Navigate inside tab 1 to subB -> tab 0 path remains FTestDir
+  FWindow.NavigateTo(subB, True);
+  AssertEquals('Tab 1 updated to subB', subB, FWindow.TabPaths[1]);
+  AssertEquals('Tab 0 stayed on FTestDir', FTestDir, FWindow.TabPaths[0]);
+
+  // Switch back to tab 0 -> restores filter and selection isolation
+  FWindow.SwitchToTab(0);
+  AssertEquals('Active tab switched back to 0', 0, FWindow.ActiveTabIndex);
+  AssertEquals('Tab 0 path restored', FTestDir, FWindow.CurrentPath);
+  AssertEquals('Tab 0 filter query restored', 'alpha', FWindow.SearchEntry.Text);
+  AssertEquals('Tab 0 filtered row count restored', 1, FWindow.FileTable.RowCount);
+
+  // Close tab 1 -> drops back to 1 tab and auto-hides tab strip again
+  FWindow.CloseTab(1);
+  AssertEquals('TabCount back to 1', 1, FWindow.TabCount);
+  AssertFalse('TabNotebook auto-hidden again when back to 1 tab', FWindow.TabNotebook.Visible);
+
+  // Clear filter for clean TearDown
+  FWindow.HandleSearchChange(FWindow.SearchEntry, '');
+end;
+
+procedure TFileWindowTest.TestTabShortcutsAndClose();
+var
+  canClose: Boolean;
+begin
+  // Open new tab, cycle tabs forward/backward, and close via TabClose & CloseTab
+  FWindow.OpenNewTab(FTestDir + '/subfolder_alpha', True);
+  AssertEquals('OpenNewTab opened tab 2', 2, FWindow.TabCount);
+  AssertEquals('New tab active', 1, FWindow.ActiveTabIndex);
+
+  FWindow.SwitchTabRelative(1);
+  AssertEquals('SwitchTabRelative(+1) wrapped to tab 0', 0, FWindow.ActiveTabIndex);
+
+  FWindow.SwitchTabRelative(-1);
+  AssertEquals('SwitchTabRelative(-1) wrapped back to tab 1', 1, FWindow.ActiveTabIndex);
+
+  // Trigger notebook close callback directly
+  canClose := True;
+  if Assigned(FWindow.TabNotebook.OnTabClose) then
+    FWindow.TabNotebook.OnTabClose(FWindow.TabNotebook, 1, canClose);
+  AssertEquals('Tab close event closed tab 1 leaving 1 tab', 1, FWindow.TabCount);
+  AssertEquals('Active tab is now 0', 0, FWindow.ActiveTabIndex);
+  AssertFalse('Tab strip auto-hidden again at 1 tab', FWindow.TabNotebook.Visible);
+end;
+
+procedure TFileWindowTest.TestTrashBannerAndRestoreAction();
+var
+  tmpItem, trashedFile, infoFile: string;
+begin
+  AssertNotNull('TrashBanner widget exists', FWindow.TrashBanner);
+  AssertFalse('TrashBanner hidden outside Trash', FWindow.TrashBanner.Visible);
+
+  tmpItem := FTestDir + '/banner_trash_item.txt';
+  with TFileStream.Create(tmpItem, fmCreate) do
+  try
+    WriteBuffer('trash', 5);
+  finally
+    Free();
+  end;
+
+  AssertTrue('TrashItem puts file in Trash', TrashItem(tmpItem));
+  trashedFile := GetTrashFilesDir() + '/banner_trash_item.txt';
+  infoFile := GetTrashInfoDir() + '/banner_trash_item.txt.trashinfo';
+  try
+    FWindow.NavigateTo(GetTrashFilesDir(), True);
+    AssertTrue('TrashBanner shown when viewing Trash', FWindow.TrashBanner.Visible);
+
+    // Select banner_trash_item.txt or restore selected/all cleanly via RestoreTrashItem
+    AssertTrue('Perform restore via Trash API succeeds', RestoreTrashItems([trashedFile]) = 1);
+    AssertTrue('Original file restored', FileExists(tmpItem));
+  finally
+    DeleteFile(tmpItem);
+    DeleteFile(trashedFile);
+    DeleteFile(infoFile);
+    FWindow.NavigateTo(FTestDir, False);
+    AssertFalse('TrashBanner hidden after leaving Trash', FWindow.TrashBanner.Visible);
+  end;
+end;
+
+procedure TFileWindowTest.TestDropRoutingAndInotifyPreservation();
+var
+  srcFile, subA, subB, liveFile: string;
+  deadline: QWord;
+begin
+  subA := FTestDir + '/subfolder_alpha';
+  subB := FTestDir + '/subfolder_beta';
+  srcFile := FTestDir + '/drag_source.txt';
+  with TFileStream.Create(srcFile, fmCreate) do
+  try
+    WriteBuffer('dnd', 3);
+  finally
+    Free();
+  end;
+
+  try
+    // Ctrl forces Copy on drop (handles either sync fallback or async filesama-ops daemon)
+    AssertTrue('Ctrl+Drop copies file to subfolder_alpha',
+      FWindow.PerformDropPaths([srcFile], subA, ftdaMove, FT_KEY_MOD_CONTROL, False));
+    deadline := GetTickCount64() + 2000;
+    while (not FileExists(subA + '/drag_source.txt')) and (GetTickCount64() < deadline) do
+      Sleep(15);
+    AssertTrue('Copy keeps source file', FileExists(srcFile));
+    AssertTrue('Copy creates destination file', FileExists(subA + '/drag_source.txt'));
+
+    // Shift forces Move on drop
+    AssertTrue('Shift+Drop moves copied file to subfolder_beta',
+      FWindow.PerformDropPaths([subA + '/drag_source.txt'], subB, ftdaCopy, FT_KEY_MOD_SHIFT, False));
+    deadline := GetTickCount64() + 2000;
+    while (FileExists(subA + '/drag_source.txt') or (not FileExists(subB + '/drag_source.txt'))) and
+          (GetTickCount64() < deadline) do
+      Sleep(15);
+    AssertFalse('Moved source removed from subA', FileExists(subA + '/drag_source.txt'));
+    AssertTrue('Moved file arrived in subB', FileExists(subB + '/drag_source.txt'));
+
+    // Select subfolder_alpha, then create an external file to verify inotify triggers live reload preserving selection
+    FWindow.OpenNewTab(subB, True); // Background tab watching subB
+    FWindow.SwitchToTab(0);
+    FWindow.FileTable.SelectedRow := 0;
+
+    liveFile := FTestDir + '/inotify_live.txt';
+    with TFileStream.Create(liveFile, fmCreate) do
+    try
+      WriteBuffer('live', 4);
+    finally
+      Free();
+    end;
+
+    Sleep(180);
+    FWindow.FlushWatches();
+    AssertTrue('Live created file appears in model after inotify debounce',
+      FWindow.FileTable.RowCount >= 3);
+    AssertTrue('Selection index preserved across inotify reload',
+      FWindow.FileTable.SelectedRow >= 0);
+
+    FWindow.CloseTab(1);
+  finally
+    DeleteFile(srcFile);
+    DeleteFile(subA + '/drag_source.txt');
+    DeleteFile(subB + '/drag_source.txt');
+    DeleteFile(FTestDir + '/inotify_live.txt');
   end;
 end;
 

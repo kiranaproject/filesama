@@ -11,7 +11,7 @@ uses
   Classes, SysUtils, StrUtils, BaseUnix, ctypes,
   ftpas, ftpas.types, ftpas.api, ftpas.app, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.views, ftpas.window, ftpas.ftml, ftpas.canvas, ftpas.creative,
-  FileSama.Ops.Ipc, FileSama.Ops.Engine;
+  FileSama.Ops.Ipc, FileSama.Ops.Engine, FileSama.Styles;
 
 type
   TFileOperationsDialog = class;
@@ -172,6 +172,7 @@ end;
 
 constructor TFileOperationsDialog.Create(AParentWindow: TFtWindow = nil);
 begin
+  ApplyFileSamaStyles();
   inherited Create(520, 380, 'File Operations', 'TFileOperationsDialog');
   WindowType := ftwtDialog;
   FPrimaryTask := nil;
@@ -536,8 +537,30 @@ var
   colX, colW, colY, colH: Double;
   dx: Double;
   peakLabel: string;
+  isDark: Boolean;
+  bgR, bgG, bgB, bdR, bdG, bdB: Double;
+  pkR, pkG, pkB, zeroR, zeroG, zeroB: Double;
+  accR, accG, accB: Double;
 begin
   if (Canvas = nil) or (Sender = nil) then Exit;
+
+  isDark := FtApp().DarkMode;
+  if isDark then
+  begin
+    bgR := 0.11; bgG := 0.12; bgB := 0.15;
+    bdR := 0.24; bdG := 0.26; bdB := 0.32;
+    pkR := 0.72; pkG := 0.77; pkB := 0.85;
+    zeroR := 0.52; zeroG := 0.57; zeroB := 0.65;
+    accR := 0.376; accG := 0.647; accB := 0.980;
+  end
+  else
+  begin
+    bgR := 0.96; bgG := 0.97; bgB := 0.98;
+    bdR := 0.88; bdG := 0.90; bdB := 0.93;
+    pkR := 0.39; pkG := 0.45; pkB := 0.55;
+    zeroR := 0.55; zeroG := 0.60; zeroB := 0.70;
+    accR := 0.145; accG := 0.388; accB := 0.922;
+  end;
 
   areaX := TFtDrawingArea(Sender).X;
   areaY := TFtDrawingArea(Sender).Y;
@@ -545,16 +568,16 @@ begin
   viewH := TFtDrawingArea(Sender).Height;
 
   // 1. Background frame: subtle rounded card
-  Canvas.DrawRoundedRect(areaX, areaY, viewW, viewH, 6.0, 0.96, 0.97, 0.98, 1.0);
-  Canvas.DrawRoundedRectOutline(areaX, areaY, viewW, viewH, 6.0, 1.0, 0.88, 0.90, 0.93, 1.0);
+  Canvas.DrawRoundedRect(areaX, areaY, viewW, viewH, 6.0, bgR, bgG, bgB, 1.0);
+  Canvas.DrawRoundedRectOutline(areaX, areaY, viewW, viewH, 6.0, 1.0, bdR, bdG, bdB, 1.0);
 
   // 2. Guide lines
   lineY := areaY + (viewH * 0.25);
-  Canvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, 0.88, 0.90, 0.93, 0.6);
+  Canvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, bdR, bdG, bdB, 0.6);
   lineY := areaY + (viewH * 0.50);
-  Canvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, 0.88, 0.90, 0.93, 0.6);
+  Canvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, bdR, bdG, bdB, 0.6);
   lineY := areaY + (viewH * 0.75);
-  Canvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, 0.88, 0.90, 0.93, 0.6);
+  Canvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, bdR, bdG, bdB, 0.6);
 
   if FPrimaryTask = nil then Exit;
 
@@ -565,18 +588,18 @@ begin
 
   // Peak metric text in top-left
   peakLabel := Format('Peak: %s', [FPrimaryTask.FormatPeakSpeed()]);
-  Canvas.DrawText(areaX + 12, areaY + 14, peakLabel, 0.39, 0.45, 0.55);
+  Canvas.DrawText(areaX + 12, areaY + 14, peakLabel, pkR, pkG, pkB);
 
   // 0 B/s baseline text in bottom-left
-  Canvas.DrawText(areaX + 12, areaY + viewH - 18, '0 B/s', 0.55, 0.60, 0.70);
+  Canvas.DrawText(areaX + 12, areaY + viewH - 18, '0 B/s', zeroR, zeroG, zeroB);
 
   if count <= 1 then
   begin
     if count = 1 then
     begin
       py1 := (areaY + viewH - 8) - ((history[0] / maxScale) * (viewH - 24));
-      Canvas.DrawLine(areaX + 8, py1, areaX + viewW - 8, py1, 1.5, 0.145, 0.388, 0.922, 0.8);
-      Canvas.DrawCircle(areaX + viewW - 12, py1, 3.5, 0.145, 0.388, 0.922, 1.0);
+      Canvas.DrawLine(areaX + 8, py1, areaX + viewW - 8, py1, 1.5, accR, accG, accB, 0.8);
+      Canvas.DrawCircle(areaX + viewW - 12, py1, 3.5, accR, accG, accB, 1.0);
     end;
     Exit;
   end;
@@ -596,7 +619,7 @@ begin
     colY := (py1 + py2) / 2.0;
     colH := (areaY + viewH - 8.0) - colY;
     if colH > 0 then
-      Canvas.DrawRect(Trunc(colX), Trunc(colY), Round(colW), Round(colH), 0.145, 0.388, 0.922, 0.15);
+      Canvas.DrawRect(Trunc(colX), Trunc(colY), Round(colW), Round(colH), accR, accG, accB, 0.15);
   end;
 
   // 4. Waveform stroke line
@@ -607,14 +630,14 @@ begin
     py1 := (areaY + viewH - 8.0) - ((history[i] / maxScale) * (viewH - 24.0));
     py2 := (areaY + viewH - 8.0) - ((history[i + 1] / maxScale) * (viewH - 24.0));
 
-    Canvas.DrawLine(px1, py1, px2, py2, 2.0, 0.145, 0.388, 0.922, 1.0);
+    Canvas.DrawLine(px1, py1, px2, py2, 2.0, accR, accG, accB, 1.0);
   end;
 
   // 5. Pulsing live point indicator at the latest sample
   px2 := areaX + 12.0 + ((count - 1) * dx);
   py2 := (areaY + viewH - 8.0) - ((history[count - 1] / maxScale) * (viewH - 24.0));
-  Canvas.DrawCircle(px2, py2, 5.0, 0.145, 0.388, 0.922, 0.25);
-  Canvas.DrawCircle(px2, py2, 3.0, 0.145, 0.388, 0.922, 1.0);
+  Canvas.DrawCircle(px2, py2, 5.0, accR, accG, accB, 0.25);
+  Canvas.DrawCircle(px2, py2, 3.0, accR, accG, accB, 1.0);
 end;
 
 procedure TFileOperationsDialog.UpdateFromTasks(ATasks: TFPList);

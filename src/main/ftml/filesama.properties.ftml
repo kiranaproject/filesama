@@ -8,7 +8,7 @@ Container {
   width: 480;
   height: 560;
   drawFrame: false;
-  style: "background-color: #fafbfc;";
+  styleClass: "dialog-root";
 
   // ── Header Area ──
   Container {
@@ -51,7 +51,7 @@ Container {
       height: 18;
       text: "Document Type";
       selectable: true;
-      color: "#586069";
+      styleClass: "muted-label";
     }
   }
 
@@ -79,7 +79,7 @@ Container {
         x: 10; y: 10;
         height: 20;
         text: "Information";
-        style: "font-weight: bold; font-size: 12px; color: #24292e;";
+        styleClass: "section-title";
       }
 
       Label {
@@ -87,7 +87,7 @@ Container {
         x: 10; y: 36;
         width: 90; height: 20;
         text: "Location:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       Label {
         id: lblPath;
@@ -104,7 +104,7 @@ Container {
         x: 10; y: 64;
         width: 90; height: 20;
         text: "Size:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       Label {
         id: lblSize;
@@ -121,7 +121,7 @@ Container {
         x: 10; y: 92;
         width: 90; height: 20;
         text: "Available:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       Label {
         id: lblFreeSpace;
@@ -133,11 +133,12 @@ Container {
         selectable: true;
       }
 
-      Separator {
+      Container {
         id: sepGeneralTime;
         x: 10; y: 124;
         width: 428; height: 1;
-        color: "#e1e4e8";
+        drawFrame: false;
+        styleClass: "props-divider";
       }
 
       Label {
@@ -145,7 +146,7 @@ Container {
         x: 10; y: 136;
         height: 20;
         text: "Timestamps";
-        style: "font-weight: bold; font-size: 12px; color: #24292e;";
+        styleClass: "section-title";
       }
 
       Label {
@@ -153,7 +154,7 @@ Container {
         x: 10; y: 162;
         width: 90; height: 20;
         text: "Modified:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       Label {
         id: lblModified;
@@ -170,7 +171,7 @@ Container {
         x: 10; y: 190;
         width: 90; height: 20;
         text: "Accessed:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       Label {
         id: lblAccessed;
@@ -194,7 +195,7 @@ Container {
         x: 10; y: 8;
         height: 20;
         text: "Ownership";
-        style: "font-weight: bold; font-size: 12px; color: #24292e;";
+        styleClass: "section-title";
       }
 
       Label {
@@ -202,7 +203,7 @@ Container {
         x: 10; y: 32;
         width: 100; height: 20;
         text: "Owner:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       Label {
         id: lblOwner;
@@ -217,7 +218,7 @@ Container {
         x: 10; y: 58;
         width: 100; height: 20;
         text: "Group:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       Label {
         id: lblGroup;
@@ -227,11 +228,12 @@ Container {
         selectable: true;
       }
 
-      Separator {
+      Container {
         id: sepPermSection;
         x: 10; y: 86;
         width: 428; height: 1;
-        color: "#e1e4e8";
+        drawFrame: false;
+        styleClass: "props-divider";
       }
 
       Label {
@@ -239,7 +241,7 @@ Container {
         x: 10; y: 96;
         height: 20;
         text: "Access Permissions";
-        style: "font-weight: bold; font-size: 12px; color: #24292e;";
+        styleClass: "section-title";
       }
 
       Label {
@@ -247,7 +249,7 @@ Container {
         x: 10; y: 124;
         width: 100; height: 26;
         text: "Owner access:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       ComboBox {
         id: cmbOwnerAccess;
@@ -262,7 +264,7 @@ Container {
         x: 10; y: 158;
         width: 100; height: 26;
         text: "Group access:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       ComboBox {
         id: cmbGroupAccess;
@@ -277,7 +279,7 @@ Container {
         x: 10; y: 192;
         width: 100; height: 26;
         text: "Others access:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       ComboBox {
         id: cmbOthersAccess;
@@ -299,7 +301,7 @@ Container {
         x: 10; y: 260;
         width: 100; height: 26;
         text: "Octal mode:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       Entry {
         id: txtOctalMode;
@@ -329,7 +331,7 @@ Container {
         x: 10; y: 8;
         height: 20;
         text: "Applications supporting this file type:";
-        style: "font-weight: bold; font-size: 12px; color: #24292e;";
+        styleClass: "section-title";
       }
 
       Table {
@@ -361,7 +363,7 @@ Container {
         x: 150; y: 228;
         width: 288; height: 20;
         text: "";
-        color: "#28a745";
+        styleClass: "status-success";
       }
 
       Label {
@@ -369,7 +371,7 @@ Container {
         x: 10; y: 264;
         width: 130; height: 20;
         text: "Custom command:";
-        color: "#586069";
+        styleClass: "muted-label";
       }
       Entry {
         id: txtCustomCommand;
@@ -394,7 +396,7 @@ Container {
     anchors.bottom: parent.bottom;
     height: 48;
     drawFrame: false;
-    style: "background-color: #f1f3f5; border-top: 1px solid #e1e4e8;";
+    styleClass: "props-bottom-bar";
 
     Button {
       id: btnCancel;

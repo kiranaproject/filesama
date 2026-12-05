@@ -11,7 +11,7 @@ uses
   {$ENDIF}
   Classes, SysUtils,
   ftpas, ftpas.app, ftpas.types,
-  FileSama.Window, FileSama.Operations;
+  FileSama.Styles, FileSama.Window, FileSama.Operations;
 
 var
   MainWindow: TFileSamaWindow;
@@ -35,6 +35,19 @@ begin
   end;
 end;
 
+procedure PrintHelp();
+begin
+  WriteLn('filesama — Samarinda Desktop File Manager');
+  WriteLn('Usage: filesama [options] [directory]');
+  WriteLn('');
+  WriteLn('Options:');
+  WriteLn('  --grid, --icons    Start in icon grid view');
+  WriteLn('  -d, --dark         Force dark mode');
+  WriteLn('  -l, --light        Force light mode');
+  WriteLn('  --operations       Run background file operations IPC server');
+  WriteLn('  -h, --help         Show this help message');
+end;
+
 begin
   {$IFDEF UNIX}
   fpSignal(SIGPIPE, SignalHandler(SIG_IGN));
@@ -43,11 +56,20 @@ begin
   isOpsServer := False;
   for i := 1 to ParamCount() do
   begin
-    if (ParamStr(i) = '--operations') or (ParamStr(i) = '--ops-server') then
+    if (ParamStr(i) = '--help') or (ParamStr(i) = '-h') then
+    begin
+      PrintHelp();
+      Exit;
+    end
+    else if (ParamStr(i) = '--operations') or (ParamStr(i) = '--ops-server') then
     begin
       isOpsServer := True;
       Break;
-    end;
+    end
+    else if (ParamStr(i) = '--dark') or (ParamStr(i) = '-d') then
+      FtApp().DarkMode := True
+    else if (ParamStr(i) = '--light') or (ParamStr(i) = '-l') then
+      FtApp().DarkMode := False;
   end;
 
   if isOpsServer then
@@ -61,6 +83,7 @@ begin
   end
   else
   begin
+    ApplyFileSamaStyles();
     targetPath := GetTargetDirectory();
     MainWindow := TFileSamaWindow.Create(targetPath);
     try

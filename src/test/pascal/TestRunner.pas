@@ -16,6 +16,7 @@ uses
   FileSama.Ops.Engine.Test,
   FileSama.Properties.Test,
   FileSama.Window.Test,
+  FileSama.Watch.Test,
   FileSama.Thumbnail.Xdg.Test,
   FileSama.Thumbnail.Generator.Test,
   FileSama.Thumbnail.Service.Test;

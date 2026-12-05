@@ -26,6 +26,8 @@ type
     procedure TestTrashAndMetadata;
     procedure TestDeletePermanently;
     procedure TestGetStorageDevices();
+    procedure TestTrashRestoreWithParentAndCollision;
+    procedure TestSameFilesystemAndSymlink;
   end;
 
 implementation
@@ -188,6 +190,76 @@ var
 begin
   devs := GetStorageDevices();
   AssertTrue('GetStorageDevices returns array', Length(devs) >= 0);
+end;
+
+procedure TOpsTest.TestTrashRestoreWithParentAndCollision();
+var
+  missingParent, origFile, trashedFile, infoFile, restoredPath: string;
+  sl: TStringList;
+begin
+  missingParent := FTestRoot + '/deleted_parent/my dir';
+  ForceDirectories(missingParent);
+  origFile := missingParent + '/hello world.txt';
+  CreateDummyFile(origFile, 'restorable payload');
+
+  // Trash item (cross-FS safe /tmp -> ~/.local/share/Trash), remove parent, write %20-encoded .trashinfo
+  trashedFile := GetTrashFilesDir() + '/hello world.txt';
+  infoFile := GetTrashInfoDir() + '/hello world.txt.trashinfo';
+  DeleteFile(trashedFile);
+  DeleteFile(infoFile);
+
+  AssertTrue('TrashItem moves across filesystems safely', TrashItem(origFile));
+  RemoveDir(missingParent);
+  RemoveDir(FTestRoot + '/deleted_parent');
+
+  sl := TStringList.Create();
+  try
+    sl.Text := '[Trash Info]' + LineEnding +
+               'Path=' + FTestRoot + '/deleted_parent/my%20dir/hello%20world.txt' + LineEnding +
+               'DeletionDate=2026-12-06T01:00:00' + LineEnding;
+    sl.SaveToFile(infoFile);
+  finally
+    sl.Free();
+  end;
+
+  AssertEquals('Decode percent path matches', origFile, GetTrashInfoOriginalPath(infoFile));
+  AssertTrue('RestoreTrashItem succeeds even when parent deleted', RestoreTrashItem(trashedFile, restoredPath));
+  try
+    AssertEquals('Restored path matches decoded path', origFile, restoredPath);
+    AssertTrue('Restored file exists', FileExists(origFile));
+    AssertFalse('Trashed file removed', FileExists(trashedFile));
+    AssertFalse('.trashinfo deleted after restore', FileExists(infoFile));
+
+    // Verify collision creates (copy) rather than overwriting
+    CreateDummyFile(trashedFile, 'second copy');
+    sl := TStringList.Create();
+    try
+      sl.Text := '[Trash Info]' + LineEnding + 'Path=' + origFile + LineEnding;
+      sl.SaveToFile(infoFile);
+    finally
+      sl.Free();
+    end;
+    AssertTrue('Collision restore succeeds', RestoreTrashItem(trashedFile, restoredPath));
+    AssertTrue('Restored collision file created safely', restoredPath <> origFile);
+    AssertTrue('Restored collision file exists', FileExists(restoredPath));
+  finally
+    DeletePermanently(FTestRoot + '/deleted_parent');
+    DeleteFile(trashedFile);
+    DeleteFile(infoFile);
+  end;
+end;
+
+procedure TOpsTest.TestSameFilesystemAndSymlink();
+var
+  srcFile, linkPath: string;
+begin
+  srcFile := FTestRoot + '/target_symlink.txt';
+  CreateDummyFile(srcFile, 'link target');
+
+  AssertTrue('Two subpaths under FTestRoot share filesystem', AreSameFilesystem(srcFile, FTestRoot));
+  AssertTrue('CreateSymlink succeeds', CreateSymlink(srcFile, FTestRoot + '/links', linkPath) or
+             (ForceDirectories(FTestRoot + '/links') and CreateSymlink(srcFile, FTestRoot + '/links', linkPath)));
+  AssertTrue('Symlink path exists', FileExists(linkPath));
 end;
 
 initialization

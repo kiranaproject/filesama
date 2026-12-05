@@ -12,7 +12,7 @@ uses
   ftpas, ftpas.types, ftpas.api, ftpas.canvas, ftpas.app, ftpas.widget, ftpas.controls,
   ftpas.layouts, ftpas.views, ftpas.window, ftpas.ftml,
   FileSama.Model, FileSama.Ops, FileSama.Mime, FileSama.Properties.Thread,
-  FileSama.Thumbnail.Service, FileSama.Thumbnail.Generator;
+  FileSama.Thumbnail.Service, FileSama.Thumbnail.Generator, FileSama.Styles;
 
 type
   TFileItemArray = array of TFileItem;
@@ -218,6 +218,7 @@ end;
 
 constructor TFilePropertiesDialog.Create(AItem: TFileItem; AParentWindow: TFtWindow = nil);
 begin
+  ApplyFileSamaStyles();
   inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
   WindowType := ftwtDialog;
   ResolveControls();
@@ -228,6 +229,7 @@ end;
 
 constructor TFilePropertiesDialog.Create(const APath: string; AParentWindow: TFtWindow = nil);
 begin
+  ApplyFileSamaStyles();
   inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
   WindowType := ftwtDialog;
   ResolveControls();
@@ -241,6 +243,7 @@ var
   paths, names: array of string;
   i: Integer;
 begin
+  ApplyFileSamaStyles();
   inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
   WindowType := ftwtDialog;
   ResolveControls();
@@ -268,6 +271,7 @@ var
   names: array of string;
   i: Integer;
 begin
+  ApplyFileSamaStyles();
   inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
   WindowType := ftwtDialog;
   ResolveControls();

@@ -8,7 +8,7 @@ Container {
   width: 520;
   height: 380;
   drawFrame: false;
-  style: "background-color: #fafbfc;";
+  styleClass: "dialog-root";
 
   // ── Header Bar ──
   Container {
@@ -19,7 +19,7 @@ Container {
     height: 52;
     padding: 0;
     drawFrame: false;
-    style: "background-color: #ffffff; border-bottom: 1px solid #e2e8f0;";
+    styleClass: "ops-header";
 
     Image {
       id: imgHeaderIcon;
@@ -37,7 +37,7 @@ Container {
       width: 240;
       height: 20;
       text: "File Operations";
-      style: "font-weight: bold; font-size: 14px; color: #1e293b;";
+      styleClass: "ops-header-title";
     }
   }
 
@@ -63,7 +63,7 @@ Container {
       anchors.rightMargin: 16;
       height: 148;
       drawFrame: false;
-      style: "background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);";
+      styleClass: "ops-card";
 
       Label {
         id: lblPrimaryPercent;
@@ -73,7 +73,7 @@ Container {
         width: 60;
         height: 20;
         text: "0%";
-        style: "font-weight: bold; font-size: 13px; text-alignment: right; color: #2563eb;";
+        styleClass: "ops-card-percent";
       }
 
       Label {
@@ -85,7 +85,7 @@ Container {
         y: 12;
         height: 20;
         text: "Preparing operation...";
-        style: "font-weight: 600; font-size: 13px; color: #0f172a;";
+        styleClass: "ops-card-title";
       }
 
       Label {
@@ -98,7 +98,7 @@ Container {
         height: 18;
         text: "";
         selectable: true;
-        style: "font-size: 11px; color: #64748b;";
+        styleClass: "ops-card-sub";
       }
 
       ProgressBar {
@@ -122,7 +122,7 @@ Container {
         y: 80;
         height: 18;
         text: "Calculating speed and remaining time...";
-        style: "font-size: 11px; color: #64748b;";
+        styleClass: "ops-card-sub";
       }
 
       // Action toolbar for primary task
@@ -142,7 +142,7 @@ Container {
           width: 80;
           height: 28;
           text: "Pause";
-          style: "border-radius: 6px; border: 1px solid #cbd5e1; background-color: #ffffff; color: #334155; font-size: 11px; font-weight: 500;";
+          styleClass: "ops-btn";
         }
 
         Button {
@@ -152,7 +152,7 @@ Container {
           width: 80;
           height: 28;
           text: "Cancel";
-          style: "border-radius: 6px; border: 1px solid #fca5a5; background-color: #fef2f2; color: #b91c1c; font-size: 11px; font-weight: 500;";
+          styleClass: "ops-btn-danger";
         }
       }
     }
@@ -169,7 +169,7 @@ Container {
       height: 156;
       drawFrame: false;
       visible: false;
-      style: "background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);";
+      styleClass: "ops-card";
 
       DrawingArea {
         id: areaSpeedGraph;
@@ -200,7 +200,7 @@ Container {
           width: 220;
           height: 18;
           text: "Remaining: 0 B";
-          style: "font-size: 11px; color: #475569;";
+          styleClass: "ops-metric";
         }
 
         Label {
@@ -210,7 +210,7 @@ Container {
           width: 220;
           height: 18;
           text: "Items remaining: 0";
-          style: "font-size: 11px; color: #475569;";
+          styleClass: "ops-metric";
         }
 
         Label {
@@ -220,7 +220,7 @@ Container {
           width: 200;
           height: 18;
           text: "Average speed: -- MB/s";
-          style: "font-size: 11px; color: #475569; text-alignment: right;";
+          styleClass: "ops-metric-right";
         }
 
         Label {
@@ -230,7 +230,7 @@ Container {
           width: 200;
           height: 18;
           text: "Elapsed time: 0s";
-          style: "font-size: 11px; color: #475569; text-alignment: right;";
+          styleClass: "ops-metric-right";
         }
       }
     }
@@ -247,7 +247,7 @@ Container {
       height: 148;
       drawFrame: false;
       visible: false;
-      style: "background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);";
+      styleClass: "ops-card";
 
       Label {
         id: lblSecondaryPercent;
@@ -257,7 +257,7 @@ Container {
         width: 60;
         height: 20;
         text: "0%";
-        style: "font-weight: bold; font-size: 13px; text-alignment: right; color: #2563eb;";
+        styleClass: "ops-card-percent";
       }
 
       Label {
@@ -269,7 +269,7 @@ Container {
         y: 12;
         height: 20;
         text: "Queued operation...";
-        style: "font-weight: 600; font-size: 13px; color: #0f172a;";
+        styleClass: "ops-card-title";
       }
 
       Label {
@@ -282,7 +282,7 @@ Container {
         height: 18;
         text: "";
         selectable: true;
-        style: "font-size: 11px; color: #64748b;";
+        styleClass: "ops-card-sub";
       }
 
       ProgressBar {
@@ -306,7 +306,7 @@ Container {
         y: 80;
         height: 18;
         text: "";
-        style: "font-size: 11px; color: #64748b;";
+        styleClass: "ops-card-sub";
       }
 
       Container {
@@ -325,7 +325,7 @@ Container {
           width: 80;
           height: 28;
           text: "Pause";
-          style: "border-radius: 6px; border: 1px solid #cbd5e1; background-color: #ffffff; color: #334155; font-size: 11px; font-weight: 500;";
+          styleClass: "ops-btn";
         }
 
         Button {
@@ -335,7 +335,7 @@ Container {
           width: 80;
           height: 28;
           text: "Cancel";
-          style: "border-radius: 6px; border: 1px solid #fca5a5; background-color: #fef2f2; color: #b91c1c; font-size: 11px; font-weight: 500;";
+          styleClass: "ops-btn-danger";
         }
       }
     }
@@ -352,7 +352,7 @@ Container {
       height: 148;
       drawFrame: false;
       visible: false;
-      style: "background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);";
+      styleClass: "ops-conflict-card";
 
       Label {
         id: lblConflictTitle;
@@ -363,7 +363,7 @@ Container {
         y: 12;
         height: 20;
         text: "File conflict: File already exists";
-        style: "font-weight: 600; font-size: 13px; color: #92400e;";
+        styleClass: "ops-conflict-title";
       }
 
       Label {
@@ -375,7 +375,7 @@ Container {
         y: 36;
         height: 36;
         text: "A file with the same name already exists in the destination folder.";
-        style: "font-size: 11px; color: #b45309;";
+        styleClass: "ops-conflict-detail";
       }
 
       Container {
@@ -394,7 +394,7 @@ Container {
           width: 80;
           height: 28;
           text: "Replace";
-          style: "border-radius: 6px; border: 1px solid #2563eb; background-color: #2563eb; color: #ffffff; font-size: 11px; font-weight: 600;";
+          styleClass: "ops-btn-primary";
         }
 
         Button {
@@ -404,7 +404,7 @@ Container {
           width: 80;
           height: 28;
           text: "Skip";
-          style: "border-radius: 6px; border: 1px solid #cbd5e1; background-color: #ffffff; color: #334155; font-size: 11px;";
+          styleClass: "ops-btn";
         }
 
         Button {
@@ -414,7 +414,7 @@ Container {
           width: 96;
           height: 28;
           text: "Keep Both";
-          style: "border-radius: 6px; border: 1px solid #cbd5e1; background-color: #ffffff; color: #334155; font-size: 11px;";
+          styleClass: "ops-btn";
         }
       }
 
@@ -441,7 +441,7 @@ Container {
     height: 48;
     padding: 0;
     drawFrame: false;
-    style: "background-color: #f1f5f9; border-top: 1px solid #e2e8f0;";
+    styleClass: "ops-footer";
 
     Button {
       id: btnDetailsToggle;
@@ -451,7 +451,7 @@ Container {
       width: 134;
       height: 28;
       text: "More details ⌄";
-      style: "border-radius: 6px; border: 1px solid #cbd5e1; background-color: #ffffff; color: #334155; font-size: 11px;";
+      styleClass: "ops-btn";
     }
 
     Button {
@@ -462,7 +462,7 @@ Container {
       width: 76;
       height: 28;
       text: "Close";
-      style: "border-radius: 6px; border: 1px solid #cbd5e1; background-color: #ffffff; color: #334155; font-size: 12px;";
+      styleClass: "ops-btn";
     }
 
     Label {
@@ -474,7 +474,7 @@ Container {
       y: 16;
       height: 18;
       text: "All operations active";
-      style: "font-size: 12px; color: #64748b;";
+      styleClass: "ops-footer-text";
     }
   }
 }
