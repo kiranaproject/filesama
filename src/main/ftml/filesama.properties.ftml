@@ -29,7 +29,7 @@ Container {
       icon: "file";
     }
 
-    Entry {
+    TextInput {
       id: txtName;
       anchors.left: imgIcon.right;
       anchors.leftMargin: 16;
@@ -303,7 +303,7 @@ Container {
         text: "Octal mode:";
         styleClass: "muted-label";
       }
-      Entry {
+      TextInput {
         id: txtOctalMode;
         x: 115; y: 258;
         width: 80; height: 26;
@@ -373,7 +373,7 @@ Container {
         text: "Custom command:";
         styleClass: "muted-label";
       }
-      Entry {
+      TextInput {
         id: txtCustomCommand;
         x: 10; y: 288;
         width: 320; height: 26;

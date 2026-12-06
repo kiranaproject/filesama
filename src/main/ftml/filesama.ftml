@@ -251,7 +251,7 @@ Container {
         hint: "Grid View";
       }
 
-      Entry {
+      TextInput {
         id: searchEntry;
         anchors.right: parent.right;
         y: 2;
@@ -398,7 +398,7 @@ Container {
     }
   }
 
-  PopupMenu {
+  ContextMenu {
     id: fileContextMenu;
 
     MenuItem {

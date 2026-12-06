@@ -33,7 +33,7 @@ type
 
     // Controls resolved from FTML
     FImgIcon           : TFtImage;
-    FTxtName           : TFtEntry;
+    FTxtName           : TFtTextInput;
     FLblType           : TFtLabel;
 
     FNotebook          : TFtNotebook;
@@ -55,14 +55,14 @@ type
     FCmbGroupAccess    : TFtComboBox;
     FCmbOthersAccess   : TFtComboBox;
     FChkExecutable     : TFtCheckBox;
-    FTxtOctalMode      : TFtEntry;
+    FTxtOctalMode      : TFtTextInput;
     FBtnApplyEnclosed  : TFtButton;
 
     // Open With Tab
     FTblApps           : TFtTable;
     FBtnSetDefault     : TFtButton;
     FLblDefaultStatus  : TFtLabel;
-    FTxtCustomCommand  : TFtEntry;
+    FTxtCustomCommand  : TFtTextInput;
     FBtnAddCustom      : TFtButton;
 
     // Footer Buttons
@@ -114,7 +114,7 @@ type
     class procedure Execute(const APaths: array of string; AParentWindow: TFtWindow = nil); overload;
 
     property Notebook: TFtNotebook read FNotebook;
-    property TxtName: TFtEntry read FTxtName;
+    property TxtName: TFtTextInput read FTxtName;
     property LblType: TFtLabel read FLblType;
     property LblPath: TFtLabel read FLblPath;
     property LblSize: TFtLabel read FLblSize;
@@ -127,11 +127,11 @@ type
     property CmbGroupAccess: TFtComboBox read FCmbGroupAccess;
     property CmbOthersAccess: TFtComboBox read FCmbOthersAccess;
     property ChkExecutable: TFtCheckBox read FChkExecutable;
-    property TxtOctalMode: TFtEntry read FTxtOctalMode;
+    property TxtOctalMode: TFtTextInput read FTxtOctalMode;
     property BtnApplyEnclosed: TFtButton read FBtnApplyEnclosed;
     property TblApps: TFtTable read FTblApps;
     property BtnSetDefault: TFtButton read FBtnSetDefault;
-    property TxtCustomCommand: TFtEntry read FTxtCustomCommand;
+    property TxtCustomCommand: TFtTextInput read FTxtCustomCommand;
     property BtnCancel: TFtButton read FBtnCancel;
     property BtnApply: TFtButton read FBtnApply;
     property BtnOk: TFtButton read FBtnOk;
@@ -407,7 +407,7 @@ begin
   if w is TFtImage then FImgIcon := TFtImage(w) else FImgIcon := nil;
 
   w := FindWidget('txtName');
-  if w is TFtEntry then FTxtName := TFtEntry(w) else FTxtName := nil;
+  if w is TFtTextInput then FTxtName := TFtTextInput(w) else FTxtName := nil;
 
   w := FindWidget('lblType');
   if w is TFtLabel then FLblType := TFtLabel(w) else FLblType := nil;
@@ -455,7 +455,7 @@ begin
   if w is TFtCheckBox then FChkExecutable := TFtCheckBox(w) else FChkExecutable := nil;
 
   w := FindWidget('txtOctalMode');
-  if w is TFtEntry then FTxtOctalMode := TFtEntry(w) else FTxtOctalMode := nil;
+  if w is TFtTextInput then FTxtOctalMode := TFtTextInput(w) else FTxtOctalMode := nil;
 
   w := FindWidget('btnApplyEnclosed');
   if w is TFtButton then FBtnApplyEnclosed := TFtButton(w) else FBtnApplyEnclosed := nil;
@@ -471,7 +471,7 @@ begin
   if w is TFtLabel then FLblDefaultStatus := TFtLabel(w) else FLblDefaultStatus := nil;
 
   w := FindWidget('txtCustomCommand');
-  if w is TFtEntry then FTxtCustomCommand := TFtEntry(w) else FTxtCustomCommand := nil;
+  if w is TFtTextInput then FTxtCustomCommand := TFtTextInput(w) else FTxtCustomCommand := nil;
 
   w := FindWidget('btnAddCustom');
   if w is TFtButton then FBtnAddCustom := TFtButton(w) else FBtnAddCustom := nil;

@@ -54,7 +54,7 @@ type
     FFileTable     : TFtTable;
     FFileGrid      : TFtIconView;
     FPlacesTree    : TFtTreeView;
-    FSearchEntry   : TFtEntry;
+    FSearchEntry   : TFtTextInput;
     FStatusText    : TFtLabel;
     FStatusRight   : TFtLabel;
     FBtnBack       : TFtButton;
@@ -63,7 +63,7 @@ type
     FBtnHome       : TFtButton;
     FBtnNewFolder  : TFtButton;
     FBtnViewMode   : TFtButton;
-    FContextMenu   : TFtPopupMenu;
+    FContextMenu   : TFtContextMenu;
 
     { Dynamic icon bitmap cache }
     FIconCache       : TStringList;
@@ -92,10 +92,10 @@ type
     FTrashBannerLabel: TFtLabel;
     FBtnTrashRestore : TFtButton;
     FBtnTrashEmpty   : TFtButton;
-    FPlacesContextMenu: TFtPopupMenu;
+    FPlacesContextMenu: TFtContextMenu;
     FPlacesCtxTargetPath: string;
     FPlacesCtxIsTrash: Boolean;
-    FDndAskMenu      : TFtPopupMenu;
+    FDndAskMenu      : TFtContextMenu;
     FPendingAskSources: array of string;
     FPendingAskDestDir: string;
     FWatcher         : TDirectoryWatcher;
@@ -240,7 +240,7 @@ type
     property TabCount: Integer read GetTabCount;
     property ActiveTabIndex: Integer read FActiveTabIndex;
     property TabPaths[AIndex: Integer]: string read GetTabPath;
-    property SearchEntry: TFtEntry read FSearchEntry;
+    property SearchEntry: TFtTextInput read FSearchEntry;
     property StatusText: TFtLabel read FStatusText;
     property StatusRight: TFtLabel read FStatusRight;
     property History: TStringList read FHistory;
@@ -698,7 +698,7 @@ begin
   if w is TFtTreeView then FPlacesTree := TFtTreeView(w);
 
   w := FindWidget('searchEntry');
-  if w is TFtEntry then FSearchEntry := TFtEntry(w);
+  if w is TFtTextInput then FSearchEntry := TFtTextInput(w);
 
   w := FindWidget('statusText');
   if w is TFtLabel then FStatusText := TFtLabel(w);
@@ -730,7 +730,7 @@ begin
   end;
 
   w := FindWidget('fileContextMenu');
-  if w is TFtPopupMenu then FContextMenu := TFtPopupMenu(w);
+  if w is TFtContextMenu then FContextMenu := TFtContextMenu(w);
 
   w := FindWidget('fileGrid');
   if w is TFtIconView then
@@ -817,8 +817,8 @@ begin
   HookMenu('ctxDeletePermanentItem', @MenuDeletePermanent);
   HookMenu('ctxPropertiesItem', @MenuProperties);
 
-  FPlacesContextMenu := TFtPopupMenu.Create(Self);
-  FDndAskMenu := TFtPopupMenu.Create(Self);
+  FPlacesContextMenu := TFtContextMenu.Create(Self);
+  FDndAskMenu := TFtContextMenu.Create(Self);
 
   // Window keyboard shortcuts, middle-click / context handlers, and XDND
   Self.OnKey := @HandleWindowKey;
@@ -1597,16 +1597,16 @@ type
   TRenamePromptSession = class
   private
     FWindow: TFtWindow;
-    FEntry: TFtEntry;
+    FEntry: TFtTextInput;
     procedure HandleCancel(Sender: TObject);
     procedure HandleRename(Sender: TObject);
     procedure HandleSubmit(Sender: TObject; const AText: string);
     procedure HandleKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
   public
-    constructor Create(AWin: TFtWindow; AEnt: TFtEntry);
+    constructor Create(AWin: TFtWindow; AEnt: TFtTextInput);
   end;
 
-constructor TRenamePromptSession.Create(AWin: TFtWindow; AEnt: TFtEntry);
+constructor TRenamePromptSession.Create(AWin: TFtWindow; AEnt: TFtTextInput);
 begin
   inherited Create();
   FWindow := AWin;
@@ -1650,7 +1650,7 @@ function TFileSamaWindow.PromptRename(const ACurrentName: string; out ANewName: 
 var
   dlg: TFtWindow;
   lbl: TFtLabel;
-  entry: TFtEntry;
+  entry: TFtTextInput;
   btnCancel, btnRename: TFtButton;
   session: TRenamePromptSession;
   res: Integer;
@@ -1662,7 +1662,7 @@ begin
   dlg.WindowType := ftwtDialog;
   try
     lbl := TFtLabel.Create(dlg, 20, 16, 340, 20, 'Enter a new name:');
-    entry := TFtEntry.Create(dlg, 20, 44, 340, 32, ACurrentName);
+    entry := TFtTextInput.Create(dlg, 20, 44, 340, 32, ACurrentName);
     btnCancel := TFtButton.Create(dlg, 180, 92, 80, 30, 'Cancel');
     btnRename := TFtButton.Create(dlg, 270, 92, 90, 30, 'Rename');
 
