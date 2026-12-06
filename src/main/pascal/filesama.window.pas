@@ -18,6 +18,18 @@ uses
 type
   TFileSamaViewMode = (fsvmList, fsvmGrid);
   TFileItemArray = array of TFileItem;
+  TFileSamaPlaceIconKind = (
+    pikHome,
+    pikDesktop,
+    pikDocuments,
+    pikDownloads,
+    pikPictures,
+    pikMusic,
+    pikDrive,
+    pikTrash,
+    pikVideos,
+    pikBookmark
+  );
 
   TFileTabState = class
   public
@@ -66,17 +78,9 @@ type
     FContextMenu   : TFtContextMenu;
 
     { Dynamic icon bitmap cache }
-    FIconCache       : TStringList;
-    FIconHome        : TFtBitmap;
-    FIconDesktop     : TFtBitmap;
-    FIconDocuments   : TFtBitmap;
-    FIconDownloads   : TFtBitmap;
-    FIconPictures    : TFtBitmap;
-    FIconMusic       : TFtBitmap;
-    FIconDrive       : TFtBitmap;
-    FIconTrash       : TFtBitmap;
-    FIconVideos      : TFtBitmap;
-    FIconBookmark    : TFtBitmap;
+    FIconCache          : TStringList;
+    FPlaceIcons         : array[TFileSamaPlaceIconKind] of TFtBitmap;
+    FPlaceIconsSelected : array[TFileSamaPlaceIconKind] of TFtBitmap;
     FSearchRecursive : Boolean;
     FConfigPath      : string;
     FPersistedViewMode: TFileSamaViewMode;
@@ -404,8 +408,21 @@ begin
 end;
 
 procedure TFileSamaWindow.InitIcons();
+const
+  PLACE_ICON_NAMES: array[TFileSamaPlaceIconKind] of string = (
+    'outline-home',
+    'outline-desktop',
+    'outline-documents',
+    'outline-downloads',
+    'outline-pictures',
+    'outline-music',
+    'outline-drive',
+    'outline-trash',
+    'outline-videos',
+    'outline-bookmark'
+  );
 var
-  isDark: Boolean;
+  k: TFileSamaPlaceIconKind;
 begin
   if FIconCache = nil then
   begin
@@ -414,22 +431,17 @@ begin
     FIconCache.Duplicates := dupIgnore;
   end;
 
-  isDark := FtApp().DarkMode;
-  FIconHome      := FtApp().GetIconBitmap('outline-home', 16, 16, isDark);
-  FIconDesktop   := FtApp().GetIconBitmap('outline-desktop', 16, 16, isDark);
-  FIconDocuments := FtApp().GetIconBitmap('outline-documents', 16, 16, isDark);
-  FIconDownloads := FtApp().GetIconBitmap('outline-downloads', 16, 16, isDark);
-  FIconPictures  := FtApp().GetIconBitmap('outline-pictures', 16, 16, isDark);
-  FIconMusic     := FtApp().GetIconBitmap('outline-music', 16, 16, isDark);
-  FIconDrive     := FtApp().GetIconBitmap('outline-drive', 16, 16, isDark);
-  FIconTrash     := FtApp().GetIconBitmap('outline-trash', 16, 16, isDark);
-  FIconVideos    := FtApp().GetIconBitmap('outline-videos', 16, 16, isDark);
-  FIconBookmark  := FtApp().GetIconBitmap('outline-bookmark', 16, 16, isDark);
+  for k := Low(TFileSamaPlaceIconKind) to High(TFileSamaPlaceIconKind) do
+  begin
+    FPlaceIcons[k] := FtApp().GetIconBitmap(PLACE_ICON_NAMES[k], 16, 16, False);
+    FPlaceIconsSelected[k] := FtApp().GetIconBitmap(PLACE_ICON_NAMES[k] + '-white', 16, 16, False);
+  end;
 end;
 
 procedure TFileSamaWindow.FreeIcons();
 var
   i: Integer;
+  k: TFileSamaPlaceIconKind;
 begin
   if FIconCache <> nil then
   begin
@@ -439,16 +451,11 @@ begin
     FreeAndNil(FIconCache);
   end;
 
-  FreeAndNil(FIconHome);
-  FreeAndNil(FIconDesktop);
-  FreeAndNil(FIconDocuments);
-  FreeAndNil(FIconDownloads);
-  FreeAndNil(FIconPictures);
-  FreeAndNil(FIconMusic);
-  FreeAndNil(FIconDrive);
-  FreeAndNil(FIconTrash);
-  FreeAndNil(FIconVideos);
-  FreeAndNil(FIconBookmark);
+  for k := Low(TFileSamaPlaceIconKind) to High(TFileSamaPlaceIconKind) do
+  begin
+    FreeAndNil(FPlaceIcons[k]);
+    FreeAndNil(FPlaceIconsSelected[k]);
+  end;
 end;
 
 function TFileSamaWindow.GetCachedIcon(const AIconName: string; ASize: Integer): TFtBitmap;
@@ -522,7 +529,7 @@ var
     end;
   end;
 
-  procedure AddPlaceNode(AParent: TFtTreeNode; const AText, APath: string; AIcon: TFtBitmap);
+  procedure AddPlaceNode(AParent: TFtTreeNode; const AText, APath: string; AKind: TFileSamaPlaceIconKind);
   var
     n: TFtTreeNode;
     pathBuf: PChar;
@@ -531,7 +538,8 @@ var
       Exit;
     n := FPlacesTree.AddNode(AText, AParent);
     n.Expanded := True;
-    n.SetIcon(AIcon);
+    n.SetIcon(FPlaceIcons[AKind]);
+    n.IconSelected := FPlaceIconsSelected[AKind];
     GetMem(pathBuf, Length(APath) + 1);
     Move(Pointer(APath)^, pathBuf^, Length(APath));
     pathBuf[Length(APath)] := #0;
@@ -553,15 +561,15 @@ begin
   compNode.IsHeader := True;
   compNode.Expanded := True;
 
-  AddPlaceNode(compNode, 'Home',      homeDir, FIconHome);
-  AddPlaceNode(compNode, 'Desktop',   GetDesktopDir(), FIconDesktop);
-  AddPlaceNode(compNode, 'Documents', GetDocumentsDir(), FIconDocuments);
-  AddPlaceNode(compNode, 'Downloads', GetDownloadsDir(), FIconDownloads);
-  AddPlaceNode(compNode, 'Pictures',  GetPicturesDir(), FIconPictures);
-  AddPlaceNode(compNode, 'Music',     GetMusicDir(), FIconMusic);
-  AddPlaceNode(compNode, 'Videos',    GetVideosDir(), FIconVideos);
-  AddPlaceNode(compNode, 'Root',      '/', FIconDrive);
-  AddPlaceNode(compNode, 'Trash',     GetTrashFilesDir(), FIconTrash);
+  AddPlaceNode(compNode, 'Home',      homeDir, pikHome);
+  AddPlaceNode(compNode, 'Desktop',   GetDesktopDir(), pikDesktop);
+  AddPlaceNode(compNode, 'Documents', GetDocumentsDir(), pikDocuments);
+  AddPlaceNode(compNode, 'Downloads', GetDownloadsDir(), pikDownloads);
+  AddPlaceNode(compNode, 'Pictures',  GetPicturesDir(), pikPictures);
+  AddPlaceNode(compNode, 'Music',     GetMusicDir(), pikMusic);
+  AddPlaceNode(compNode, 'Videos',    GetVideosDir(), pikVideos);
+  AddPlaceNode(compNode, 'Root',      '/', pikDrive);
+  AddPlaceNode(compNode, 'Trash',     GetTrashFilesDir(), pikTrash);
 
   { Bookmarks from ~/.config/gtk-3.0/bookmarks }
   bkmkFile := homeDir + '/.config/gtk-3.0/bookmarks';
@@ -604,7 +612,7 @@ begin
              (bPath <> GetMusicDir()) and
              (bPath <> GetVideosDir()) and
              DirectoryExists(bPath) then
-            AddPlaceNode(compNode, bLabel, bPath, FIconBookmark);
+            AddPlaceNode(compNode, bLabel, bPath, pikBookmark);
         end;
       end;
       CloseFile(tf);
@@ -643,7 +651,7 @@ begin
     else
       devTarget := devItem.DevPath;
 
-    AddPlaceNode(devNode, devTitle, devTarget, FIconDrive);
+    AddPlaceNode(devNode, devTitle, devTarget, pikDrive);
   end;
 end;
 

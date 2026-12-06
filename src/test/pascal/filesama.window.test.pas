@@ -365,7 +365,10 @@ begin
       rootPlaceNode := compNode.Children[i];
   end;
   AssertNotNull('Home node must be found under Computer', homeNode);
+  AssertNotNull('Home node Icon must be assigned', homeNode.Icon);
+  AssertNotNull('Home node IconSelected must be assigned', homeNode.IconSelected);
   AssertNotNull('Root node must be found under Computer', rootPlaceNode);
+  AssertNotNull('Root node IconSelected must be assigned', rootPlaceNode.IconSelected);
 
   devNode := rootNode.Children[1];
   AssertNotNull('Devices node must exist', devNode);
