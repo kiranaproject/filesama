@@ -15,7 +15,7 @@ uses
   Floria.Image.BMP,
   Floria.Image.GIF,
   Floria.Image.WebP,
-  Floria.Canvas.Agg,
+  Floria.Canvas.CPU,
   Floria.SVG.Rasterizer,
   FileSama.Thumbnail.Xdg;
 
@@ -240,7 +240,7 @@ end;
 class function TThumbnailGenerator.FrameThumbnail(ASourceImg: TFloriaImage; ATargetW, ATargetH: Integer; ABadge: TThumbnailBadge; ADarkMode: Boolean): TFloriaImage;
 var
   framed: TFloriaImage;
-  canvas: TFloriaCanvasAgg;
+  canvas: TFloriaCanvasCPU;
   maxContentW, maxContentH: Integer;
   origW, origH: Integer;
   drawW, drawH: Integer;
@@ -254,7 +254,7 @@ begin
   framed := TFloriaImage.Create(ATargetW, ATargetH, fpfBGRA32);
   framed.Clear(0, 0, 0, 0);
 
-  canvas := TFloriaCanvasAgg.Create(framed);
+  canvas := TFloriaCanvasCPU.Create(framed);
   try
     maxContentW := Max(1, ATargetW - 4);
     maxContentH := Max(1, ATargetH - 4);
