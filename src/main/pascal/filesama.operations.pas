@@ -9,8 +9,7 @@ interface
 
 uses
   Classes, SysUtils, StrUtils, BaseUnix, ctypes,
-  ftpas, ftpas.types, ftpas.api, ftpas.app, ftpas.widget, ftpas.controls,
-  ftpas.layouts, ftpas.views, ftpas.window, ftpas.ftml, ftpas.canvas, ftpas.creative,
+  Floria.Toolkit, Floria.Toolkit.FTML,
   FileSama.Ops.Ipc, FileSama.Ops.Engine, FileSama.Styles;
 
 type
@@ -79,7 +78,7 @@ type
     procedure HandleConflictSkip(Sender: TObject);
     procedure HandleConflictRename(Sender: TObject);
     procedure HandleCloseClick(Sender: TObject);
-    procedure HandleGraphPaint(Sender: TObject; Canvas: TFtCanvas);
+    procedure HandleGraphPaint(Sender: TObject; ACanvas: TFtCanvas);
     procedure AdjustWindowDimensions();
   public
     constructor Create(AParentWindow: TFtWindow = nil); reintroduce;
@@ -113,6 +112,7 @@ type
     procedure CleanupFinishedTasks();
     procedure BroadcastTaskProgress();
     procedure HandleTaskComplete(ATask: TFileOperationTask);
+    procedure HandleOperationsTimer(Sender: TObject);
   public
     constructor Create(const ACustomSocketName: string = '');
     destructor Destroy(); override;
@@ -148,10 +148,9 @@ begin
   Result := GSharedManager;
 end;
 
-procedure OperationsTimerCallback(UserData: Pointer); cdecl;
+procedure TFileOperationsManager.HandleOperationsTimer(Sender: TObject);
 begin
-  if UserData <> nil then
-    TFileOperationsManager(UserData).Tick();
+  Tick();
 end;
 
 { TFileOpsNotificationHelper }
@@ -239,7 +238,8 @@ begin
   if w is TFtProgressBar then
   begin
     FPbPrimary := TFtProgressBar(w);
-    FPbPrimary.SetRange(0.0, 100.0);
+    FPbPrimary.Min := 0.0;
+    FPbPrimary.Max := 100.0;
   end
   else
     FPbPrimary := nil;
@@ -281,7 +281,8 @@ begin
   if w is TFtProgressBar then
   begin
     FPbSecondary := TFtProgressBar(w);
-    FPbSecondary.SetRange(0.0, 100.0);
+    FPbSecondary.Min := 0.0;
+    FPbSecondary.Max := 100.0;
   end
   else
     FPbSecondary := nil;
@@ -526,7 +527,7 @@ begin
   end;
 end;
 
-procedure TFileOperationsDialog.HandleGraphPaint(Sender: TObject; Canvas: TFtCanvas);
+procedure TFileOperationsDialog.HandleGraphPaint(Sender: TObject; ACanvas: TFtCanvas);
 var
   areaX, areaY, viewW, viewH: Integer;
   history: array[0..59] of Double;
@@ -542,7 +543,7 @@ var
   pkR, pkG, pkB, zeroR, zeroG, zeroB: Double;
   accR, accG, accB: Double;
 begin
-  if (Canvas = nil) or (Sender = nil) then Exit;
+  if (ACanvas = nil) or (Sender = nil) then Exit;
 
   isDark := FtApp().DarkMode;
   if isDark then
@@ -568,16 +569,16 @@ begin
   viewH := TFtDrawingArea(Sender).Height;
 
   // 1. Background frame: subtle rounded card
-  Canvas.DrawRoundedRect(areaX, areaY, viewW, viewH, 6.0, bgR, bgG, bgB, 1.0);
-  Canvas.DrawRoundedRectOutline(areaX, areaY, viewW, viewH, 6.0, 1.0, bdR, bdG, bdB, 1.0);
+  ACanvas.DrawRoundedRect(areaX, areaY, viewW, viewH, 6.0, bgR, bgG, bgB, 1.0);
+  ACanvas.DrawRoundedRectOutline(areaX, areaY, viewW, viewH, 6.0, 1.0, bdR, bdG, bdB, 1.0);
 
   // 2. Guide lines
   lineY := areaY + (viewH * 0.25);
-  Canvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, bdR, bdG, bdB, 0.6);
+  ACanvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, bdR, bdG, bdB, 0.6);
   lineY := areaY + (viewH * 0.50);
-  Canvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, bdR, bdG, bdB, 0.6);
+  ACanvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, bdR, bdG, bdB, 0.6);
   lineY := areaY + (viewH * 0.75);
-  Canvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, bdR, bdG, bdB, 0.6);
+  ACanvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, bdR, bdG, bdB, 0.6);
 
   if FPrimaryTask = nil then Exit;
 
@@ -588,18 +589,18 @@ begin
 
   // Peak metric text in top-left
   peakLabel := Format('Peak: %s', [FPrimaryTask.FormatPeakSpeed()]);
-  Canvas.DrawText(areaX + 12, areaY + 14, peakLabel, pkR, pkG, pkB);
+  ACanvas.DrawText(areaX + 12, areaY + 14, peakLabel, pkR, pkG, pkB, 1.0);
 
   // 0 B/s baseline text in bottom-left
-  Canvas.DrawText(areaX + 12, areaY + viewH - 18, '0 B/s', zeroR, zeroG, zeroB);
+  ACanvas.DrawText(areaX + 12, areaY + viewH - 18, '0 B/s', zeroR, zeroG, zeroB, 1.0);
 
   if count <= 1 then
   begin
     if count = 1 then
     begin
       py1 := (areaY + viewH - 8) - ((history[0] / maxScale) * (viewH - 24));
-      Canvas.DrawLine(areaX + 8, py1, areaX + viewW - 8, py1, 1.5, accR, accG, accB, 0.8);
-      Canvas.DrawCircle(areaX + viewW - 12, py1, 3.5, accR, accG, accB, 1.0);
+      ACanvas.DrawLine(areaX + 8, py1, areaX + viewW - 8, py1, 1.5, accR, accG, accB, 0.8);
+      ACanvas.DrawCircle(areaX + viewW - 12, py1, 3.5, accR, accG, accB, 1.0);
     end;
     Exit;
   end;
@@ -619,7 +620,7 @@ begin
     colY := (py1 + py2) / 2.0;
     colH := (areaY + viewH - 8.0) - colY;
     if colH > 0 then
-      Canvas.DrawRect(Trunc(colX), Trunc(colY), Round(colW), Round(colH), accR, accG, accB, 0.15);
+      ACanvas.DrawRect(Trunc(colX), Trunc(colY), Round(colW), Round(colH), accR, accG, accB, 0.15);
   end;
 
   // 4. Waveform stroke line
@@ -630,14 +631,14 @@ begin
     py1 := (areaY + viewH - 8.0) - ((history[i] / maxScale) * (viewH - 24.0));
     py2 := (areaY + viewH - 8.0) - ((history[i + 1] / maxScale) * (viewH - 24.0));
 
-    Canvas.DrawLine(px1, py1, px2, py2, 2.0, accR, accG, accB, 1.0);
+    ACanvas.DrawLine(px1, py1, px2, py2, 2.0, accR, accG, accB, 1.0);
   end;
 
   // 5. Pulsing live point indicator at the latest sample
   px2 := areaX + 12.0 + ((count - 1) * dx);
   py2 := (areaY + viewH - 8.0) - ((history[count - 1] / maxScale) * (viewH - 24.0));
-  Canvas.DrawCircle(px2, py2, 5.0, accR, accG, accB, 0.25);
-  Canvas.DrawCircle(px2, py2, 3.0, accR, accG, accB, 1.0);
+  ACanvas.DrawCircle(px2, py2, 5.0, accR, accG, accB, 0.25);
+  ACanvas.DrawCircle(px2, py2, 3.0, accR, accG, accB, 1.0);
 end;
 
 procedure TFileOperationsDialog.UpdateFromTasks(ATasks: TFPList);
@@ -1181,16 +1182,14 @@ end;
 procedure TFileOperationsManager.Run();
 begin
   FRunning := True;
-  if Assigned(ft_set_timer) then
-    ft_set_timer(50, @OperationsTimerCallback, Self);
+  FtApp().SetTimer(50, @HandleOperationsTimer);
   FtApp().Run();
 end;
 
 procedure TFileOperationsManager.Stop();
 begin
   FRunning := False;
-  if Assigned(ft_set_timer) then
-    ft_set_timer(0, nil, nil);
+  FtApp().ClearTimer();
 end;
 
 end.

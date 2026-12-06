@@ -9,8 +9,7 @@ interface
 
 uses
   Classes, SysUtils, BaseUnix, fpcunit, testregistry,
-  ftpas, ftpas.api, ftpas.types, ftpas.app, ftpas.widget, ftpas.controls,
-  ftpas.window, ftpas.layouts, ftpas.views,
+  Floria.Toolkit,
   FileSama.Model, FileSama.Properties, FileSama.Properties.Thread, FileSama.Mime;
 
 type
@@ -38,12 +37,6 @@ implementation
 
 procedure TFilePropertiesDialogTest.SetUp();
 begin
-  if not FtIsLibLoaded() then
-  begin
-    if not FtLoadLib() then
-      Fail('Could not load libft.so');
-  end;
-
   try
     FtApp().Initialize();
   except

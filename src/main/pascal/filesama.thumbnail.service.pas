@@ -10,7 +10,7 @@ interface
 uses
   Classes, SysUtils, syncobjs,
   Floria.Image.Core,
-  ftpas.types, ftpas.api, ftpas.canvas,
+  Floria.Toolkit,
   FileSama.Thumbnail.Xdg,
   FileSama.Thumbnail.Generator;
 

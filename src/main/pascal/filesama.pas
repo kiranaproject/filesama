@@ -10,7 +10,7 @@ uses
   cthreads, BaseUnix,
   {$ENDIF}
   Classes, SysUtils,
-  ftpas, ftpas.app, ftpas.types,
+  Floria.Toolkit,
   FileSama.Styles, FileSama.Window, FileSama.Operations;
 
 var

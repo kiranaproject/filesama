@@ -8,7 +8,7 @@ unit FileSama.Ops;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, BaseUnix, ctypes, Process, ftpas.app,
+  Classes, SysUtils, StrUtils, BaseUnix, ctypes, Process, Floria.Toolkit,
   FileSama.Ops.Ipc;
 
 type

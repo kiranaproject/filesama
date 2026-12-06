@@ -8,9 +8,8 @@ unit FileSama.Window;
 interface
 
 uses
-  Classes, SysUtils, Math, IniFiles,
-  ftpas, ftpas.types, ftpas.api, ftpas.app, ftpas.canvas, ftpas.widget, ftpas.controls,
-  ftpas.layouts, ftpas.menus, ftpas.views, ftpas.dialogs, ftpas.ftml,
+  Classes, SysUtils, Math, IniFiles, Types,
+  Floria.Toolkit, floriajs, Floria.Toolkit.FTML,
   FileSama.Model, FileSama.Ops, FileSama.Ops.Ipc, FileSama.Properties,
   FileSama.Thumbnail.Service, FileSama.Thumbnail.Generator, FileSama.Styles,
   FileSama.Watch;
@@ -75,7 +74,7 @@ type
     FBtnHome       : TFtButton;
     FBtnNewFolder  : TFtButton;
     FBtnViewMode   : TFtButton;
-    FContextMenu   : TFtContextMenu;
+    FFileContextMenu   : TFtContextMenu;
 
     { Dynamic icon bitmap cache }
     FIconCache          : TStringList;
@@ -153,11 +152,12 @@ type
     procedure LoadSettings();
     procedure SaveSettings();
     procedure SetupUI();
-    procedure HookMenu(const AId: string; AHandler: TFtMenuClickEvent);
+    procedure HookMenu(const AId: string; AHandler: TNotifyEvent);
     procedure UpdateNavigationState();
     procedure RefreshTable();
     procedure UpdateStatusBar();
     procedure PollOpsMessages();
+    procedure HandleWindowOpsTimer(Sender: TObject);
     procedure HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
 
     // Event handlers
@@ -270,14 +270,11 @@ begin
     Result := IncludeTrailingPathDelimiter(homeDir) + '.config/kirana/filesama.ini';
 end;
 
-procedure WindowOpsTimerCallback(UserData: Pointer); cdecl;
+procedure TFileSamaWindow.HandleWindowOpsTimer(Sender: TObject);
 begin
   CheckSynchronize(0);
-  if UserData <> nil then
-  begin
-    TFileSamaWindow(UserData).PollOpsMessages();
-    TFileSamaWindow(UserData).PollDirectoryWatches();
-  end;
+  PollOpsMessages();
+  PollDirectoryWatches();
 end;
 
 { TFileTabState }
@@ -344,8 +341,7 @@ begin
 
   FOpsClient := TFileOpsIpcClient.Create();
   FOpsClient.Connect();
-  if Assigned(ft_set_timer) then
-    ft_set_timer(30, @WindowOpsTimerCallback, Self);
+  FtApp().SetTimer(30, @HandleWindowOpsTimer);
 
   InitIcons();
   SetupUI();
@@ -384,8 +380,7 @@ var
   k: Integer;
 begin
   SaveSettings();
-  if Assigned(ft_set_timer) then
-    ft_set_timer(0, nil, nil);
+  FtApp().ClearTimer();
   if FWatcher <> nil then
     FreeAndNil(FWatcher);
   if FTabs <> nil then
@@ -738,7 +733,7 @@ begin
   end;
 
   w := FindWidget('fileContextMenu');
-  if w is TFtContextMenu then FContextMenu := TFtContextMenu(w);
+  if w is TFtContextMenu then FFileContextMenu := TFtContextMenu(w);
 
   w := FindWidget('fileGrid');
   if w is TFtIconView then
@@ -749,8 +744,8 @@ begin
     FFileGrid.OnSelect := @HandleGridSelect;
     FFileGrid.OnActivate := @HandleGridActivate;
     FFileGrid.OnStartDrag := @HandleIconViewStartDrag;
-    if FContextMenu <> nil then
-      FFileGrid.ContextMenuHandle := FContextMenu.Handle;
+    if FFileContextMenu <> nil then
+      FFileGrid.ContextMenu := FFileContextMenu;
   end;
 
   // Wire up button signals
@@ -772,14 +767,14 @@ begin
     for i := 0 to 3 do
     begin
       if i < FFileTable.ColumnCount then
-        FFileTable.SetColumnMinWidth(i, MIN_COL_WIDTHS[i]);
+        FFileTable.Columns[i].MinWidth := MIN_COL_WIDTHS[i];
     end;
     FFileTable.OnSelect := @HandleTableSelectRow;
     FFileTable.OnActivate := @HandleTableRowDoubleClick;
     FFileTable.OnColumnClick := @HandleColumnClick;
     FFileTable.OnStartDrag := @HandleTableStartDrag;
-    if FContextMenu <> nil then
-      FFileTable.ContextMenuHandle := FContextMenu.Handle;
+    if FFileContextMenu <> nil then
+      FFileTable.ContextMenu := FFileContextMenu;
     UpdateTableSortIndicators();
   end;
 
@@ -848,7 +843,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.HookMenu(const AId: string; AHandler: TFtMenuClickEvent);
+procedure TFileSamaWindow.HookMenu(const AId: string; AHandler: TNotifyEvent);
 var
   mi: TFtMenuItem;
 begin
@@ -962,7 +957,7 @@ begin
 
     if FFileTable <> nil then
     begin
-      rowIdx := FFileTable.AddRow();
+      rowIdx := FFileTable.AddRow([]);
       FFileTable.SetCell(rowIdx, 0, item.Name);
       FFileTable.SetCell(rowIdx, 1, item.SizeFormatted);
       FFileTable.SetCell(rowIdx, 2, item.ModTimeFormatted);
@@ -984,8 +979,8 @@ begin
         if not item.IsDirectory and (FViewMode = fsvmGrid) then
           GetSharedThumbnailService().Enqueue(item.FullPath, item.MTime, 48, FtApp().DarkMode);
       end;
-      FFileGrid.IconNames[gridIdx] := GetFileIconName(item.IsDirectory, item.Name);
-      FFileGrid.Tags[gridIdx] := i;
+      FFileGrid.Items[gridIdx].IconName := GetFileIconName(item.IsDirectory, item.Name);
+      FFileGrid.Items[gridIdx].Tag := i;
     end;
   end;
 end;
@@ -1004,7 +999,7 @@ begin
       if FModel.Items[modelIdx].FullPath = AFilePath then
       begin
         if (i >= 0) and (i < FFileGrid.ItemCount) then
-          FFileGrid.Icons[i] := ABitmap;
+          FFileGrid.Items[i].Icon := ABitmap;
         Break;
       end;
     end;
@@ -1100,8 +1095,8 @@ end;
 
 function TFileSamaWindow.GetSelectedItems(out AItems: TFileItemArray): Boolean;
 var
-  indices: array of Integer;
-  count, i, selIdx, modelIdx: Integer;
+  indices: TIntegerDynArray;
+  i, selIdx, modelIdx: Integer;
   item: TFileItem;
 begin
   SetLength(AItems, 0);
@@ -1110,13 +1105,8 @@ begin
   begin
     if FFileTable <> nil then
     begin
-      count := FFileTable.SelectedRowCount;
-      if count > 0 then
-      begin
-        SetLength(indices, count);
-        FFileTable.GetSelectedRows(indices);
-      end
-      else if FFileTable.SelectedRow >= 0 then
+      indices := FFileTable.GetSelectedRows();
+      if (Length(indices) = 0) and (FFileTable.SelectedRow >= 0) then
       begin
         SetLength(indices, 1);
         indices[0] := FFileTable.SelectedRow;
@@ -1127,13 +1117,8 @@ begin
   begin
     if FFileGrid <> nil then
     begin
-      count := FFileGrid.SelectedCount;
-      if count > 0 then
-      begin
-        SetLength(indices, count);
-        FFileGrid.GetSelectedIndices(indices);
-      end
-      else if FFileGrid.SelectedIndex >= 0 then
+      indices := FFileGrid.GetSelectedIndices();
+      if (Length(indices) = 0) and (FFileGrid.SelectedIndex >= 0) then
       begin
         SetLength(indices, 1);
         indices[0] := FFileGrid.SelectedIndex;
@@ -1253,7 +1238,7 @@ begin
           colW := ini.ReadFloat('View', 'ColWidth' + IntToStr(i), DEFAULT_COL_WIDTHS[i]);
           if colW < MIN_COL_WIDTHS[i] then
             colW := MIN_COL_WIDTHS[i];
-          FFileTable.ColumnWidths[i] := colW;
+          FFileTable.Columns[i].Width := colW;
         end;
       end;
     end;
@@ -1287,7 +1272,7 @@ begin
       for i := 0 to 3 do
       begin
         if i < FFileTable.ColumnCount then
-          ini.WriteFloat('View', 'ColWidth' + IntToStr(i), FFileTable.ColumnWidths[i]);
+          ini.WriteFloat('View', 'ColWidth' + IntToStr(i), FFileTable.Columns[i].Width);
       end;
     end;
     ini.UpdateFile();
@@ -1300,11 +1285,11 @@ procedure TFileSamaWindow.HandleTableSelectRow(Sender: TObject; RowIndex: Intege
 var
   modelIdx, selCount, selRow: Integer;
   item: TFileItem;
-  indices: array[0..0] of Integer;
+  indices: TIntegerDynArray;
 begin
   if FFileTable <> nil then
   begin
-    selCount := FFileTable.SelectedRowCount;
+    selCount := FFileTable.GetSelectedRowCount();
     if selCount = 0 then
     begin
       UpdateStatusBar();
@@ -1317,7 +1302,8 @@ begin
       Exit;
     end;
 
-    if FFileTable.GetSelectedRows(indices) = 1 then
+    indices := FFileTable.GetSelectedRows();
+    if Length(indices) = 1 then
       selRow := indices[0]
     else
       selRow := RowIndex;
@@ -1365,11 +1351,11 @@ procedure TFileSamaWindow.HandleGridSelect(Sender: TObject; ItemIndex: Integer);
 var
   modelIdx, selCount, selIdx: Integer;
   item: TFileItem;
-  indices: array[0..0] of Integer;
+  indices: TIntegerDynArray;
 begin
   if FFileGrid <> nil then
   begin
-    selCount := FFileGrid.SelectedCount;
+    selCount := FFileGrid.GetSelectedCount();
     if selCount = 0 then
     begin
       UpdateStatusBar();
@@ -1382,7 +1368,8 @@ begin
       Exit;
     end;
 
-    if FFileGrid.GetSelectedIndices(indices) = 1 then
+    indices := FFileGrid.GetSelectedIndices();
+    if Length(indices) = 1 then
       selIdx := indices[0]
     else
       selIdx := ItemIndex;
@@ -1546,12 +1533,12 @@ begin
     if i = FModel.SortColumn then
     begin
       if FModel.SortAscending then
-        FFileTable.ColumnSortOrders[i] := ftsoAscending
+        FFileTable.Columns[i].SortOrder := ftsoAscending
       else
-        FFileTable.ColumnSortOrders[i] := ftsoDescending;
+        FFileTable.Columns[i].SortOrder := ftsoDescending;
     end
     else
-      FFileTable.ColumnSortOrders[i] := ftsoNone;
+      FFileTable.Columns[i].SortOrder := ftsoNone;
   end;
 end;
 
@@ -2187,7 +2174,7 @@ begin
 
     Inc(FModalDepth);
     try
-      confirmed := TFtMessageDialog.Confirm('Delete Permanently', promptMsg,
+      confirmed := FtConfirm('Delete Permanently', promptMsg,
         'If you delete an item, it is permanently lost.');
     finally
       Dec(FModalDepth);
@@ -2277,7 +2264,7 @@ begin
     for i := 0 to 3 do
     begin
       if i < FFileTable.ColumnCount then
-        FFileTable.ColumnWidths[i] := DEFAULT_COL_WIDTHS[i];
+        FFileTable.Columns[i].Width := DEFAULT_COL_WIDTHS[i];
     end;
   end;
 end;
@@ -2324,10 +2311,10 @@ end;
 
 procedure TFileSamaWindow.MenuAbout(Sender: TObject);
 begin
-  TFtMessageDialog.ShowMessage('Samarinda Files (filesama)' + LineEnding +
-                               'FTML Desktop File Manager' + LineEnding +
-                               'Copyright (c) 2026 Dio Affriza',
-                               'About Filesama');
+  FtShowMessage('Samarinda Files (filesama)' + LineEnding +
+                'FTML Desktop File Manager' + LineEnding +
+                'Copyright (c) 2026 Dio Affriza',
+                'About Filesama');
 end;
 
 procedure TFileSamaWindow.MenuOpenSelection(Sender: TObject);
@@ -2962,7 +2949,7 @@ var
 begin
   Inc(FModalDepth);
   try
-    confirmed := TFtMessageDialog.Confirm('Empty Trash',
+    confirmed := FtConfirm('Empty Trash',
       'Are you sure you want to permanently erase all items in Trash?',
       'Items erased from Trash cannot be recovered.');
   finally
@@ -3020,13 +3007,13 @@ var
   item: TFileItem;
   node: TFtTreeNode;
   placePath: string;
-  isTrash: Boolean;
+  isTrash, hitFlag: Boolean;
 begin
   if AButton = 2 then // Middle-click
   begin
     if PointInWidget(FTabNotebook, AX, AY) then
     begin
-      idx := FTabNotebook.TabAt(AX, AY);
+      idx := FTabNotebook.TabIndexAt(AX, AY, hitFlag);
       if idx >= 0 then
         CloseTab(idx);
       Exit;
@@ -3034,7 +3021,7 @@ begin
 
     if PointInWidget(FPlacesTree, AX, AY) then
     begin
-      node := FPlacesTree.NodeAt(AX, AY);
+      node := FPlacesTree.NodeAtPosition(AY, hitFlag);
       placePath := ResolvePlaceNodePath(node, isTrash, True);
       if placePath <> '' then
         OpenNewTab(placePath, True);
@@ -3043,9 +3030,9 @@ begin
 
     idx := -1;
     if (FViewMode = fsvmList) and PointInWidget(FFileTable, AX, AY) then
-      idx := FFileTable.RowAt(AX, AY)
+      idx := FFileTable.ItemAtPosition(AX, AY)
     else if (FViewMode = fsvmGrid) and PointInWidget(FFileGrid, AX, AY) then
-      idx := FFileGrid.ItemAt(AX, AY);
+      idx := FFileGrid.ItemAtPosition(AX, AY);
 
     if (idx >= 0) and (idx < Length(FFilteredIndices)) then
     begin
@@ -3062,7 +3049,7 @@ begin
 
   if (AButton = 3) and PointInWidget(FPlacesTree, AX, AY) and (FPlacesContextMenu <> nil) then
   begin
-    node := FPlacesTree.NodeAt(AX, AY);
+    node := FPlacesTree.NodeAtPosition(AY, hitFlag);
     placePath := ResolvePlaceNodePath(node, isTrash, False);
     if (placePath <> '') or isTrash then
     begin
@@ -3084,11 +3071,11 @@ end;
 
 procedure TFileSamaWindow.ClearDropHighlights();
 begin
-  if FTabNotebook <> nil then FTabNotebook.SetDropHighlight(-1);
-  if FPathBar <> nil then FPathBar.SetDropHighlight(-1);
-  if FPlacesTree <> nil then FPlacesTree.SetDropHighlight(nil);
-  if FFileTable <> nil then FFileTable.SetDropHighlight(-1);
-  if FFileGrid <> nil then FFileGrid.SetDropHighlight(-1);
+  if FTabNotebook <> nil then FTabNotebook.DropHighlightIndex := -1;
+  if FPathBar <> nil then FPathBar.DropHighlightSegment := -1;
+  if FPlacesTree <> nil then FPlacesTree.DropHighlightNode := nil;
+  if FFileTable <> nil then FFileTable.DropHighlightRow := -1;
+  if FFileGrid <> nil then FFileGrid.DropHighlightIndex := -1;
 end;
 
 function TFileSamaWindow.ResolveDropTarget(AX, AY: Integer; out ADestDir: string;
@@ -3098,6 +3085,7 @@ var
   segPath, placePath: string;
   node: TFtTreeNode;
   item: TFileItem;
+  hitFlag: Boolean;
 begin
   Result := False;
   ADestDir := '';
@@ -3109,12 +3097,12 @@ begin
   // 1. Pill Tab Strip
   if PointInWidget(FTabNotebook, AX, AY) then
   begin
-    tabIdx := FTabNotebook.TabAt(AX, AY);
+    tabIdx := FTabNotebook.TabIndexAt(AX, AY, hitFlag);
     if (tabIdx >= 0) and (tabIdx < GetTabCount()) then
     begin
       ADestDir := GetTabPath(tabIdx);
       ADestIsTrash := IsTrashPath(ADestDir);
-      if AHighlight then FTabNotebook.SetDropHighlight(tabIdx);
+      if AHighlight then FTabNotebook.DropHighlightIndex := tabIdx;
       Exit(ADestDir <> '');
     end;
   end;
@@ -3122,7 +3110,7 @@ begin
   // 2. Breadcrumb PathBar
   if (FPathBar <> nil) and PointInWidget(FPathBar, AX, AY) and (FPathBar.Mode = ftpbmBreadcrumbs) then
   begin
-    segIdx := FPathBar.SegmentAt(AX, AY);
+    segIdx := FPathBar.HitTestSegment(AX, AY);
     if segIdx >= 0 then
     begin
       segPath := FPathBar.GetSegmentPath(segIdx);
@@ -3130,7 +3118,7 @@ begin
       begin
         ADestDir := segPath;
         ADestIsTrash := IsTrashPath(segPath);
-        if AHighlight then FPathBar.SetDropHighlight(segIdx);
+        if AHighlight then FPathBar.DropHighlightSegment := segIdx;
         Exit(True);
       end;
     end;
@@ -3139,7 +3127,7 @@ begin
   // 3. Sidebar Places / Devices / Trash
   if (FPlacesTree <> nil) and PointInWidget(FPlacesTree, AX, AY) then
   begin
-    node := FPlacesTree.NodeAt(AX, AY);
+    node := FPlacesTree.NodeAtPosition(AY, hitFlag);
     placePath := ResolvePlaceNodePath(node, ADestIsTrash, False);
     if ADestIsTrash or ((placePath <> '') and DirectoryExists(placePath)) then
     begin
@@ -3147,7 +3135,7 @@ begin
         ADestDir := GetTrashFilesDir()
       else
         ADestDir := placePath;
-      if AHighlight then FPlacesTree.SetDropHighlight(node);
+      if AHighlight then FPlacesTree.DropHighlightNode := node;
       Exit(True);
     end;
   end;
@@ -3155,7 +3143,7 @@ begin
   // 4. List View (folder row or directory background)
   if (FViewMode = fsvmList) and PointInWidget(FFileTable, AX, AY) then
   begin
-    itemIdx := FFileTable.RowAt(AX, AY);
+    itemIdx := FFileTable.ItemAtPosition(AX, AY);
     if (itemIdx >= 0) and (itemIdx < Length(FFilteredIndices)) then
     begin
       modelIdx := FFilteredIndices[itemIdx];
@@ -3166,7 +3154,7 @@ begin
         begin
           ADestDir := item.FullPath;
           ADestIsTrash := IsTrashPath(ADestDir);
-          if AHighlight then FFileTable.SetDropHighlight(itemIdx);
+          if AHighlight then FFileTable.DropHighlightRow := itemIdx;
           Exit(True);
         end;
       end;
@@ -3182,7 +3170,7 @@ begin
   // 5. Grid View (folder tile or directory background)
   if (FViewMode = fsvmGrid) and PointInWidget(FFileGrid, AX, AY) then
   begin
-    itemIdx := FFileGrid.ItemAt(AX, AY);
+    itemIdx := FFileGrid.ItemAtPosition(AX, AY);
     if (itemIdx >= 0) and (itemIdx < Length(FFilteredIndices)) then
     begin
       modelIdx := FFilteredIndices[itemIdx];
@@ -3193,7 +3181,7 @@ begin
         begin
           ADestDir := item.FullPath;
           ADestIsTrash := IsTrashPath(ADestDir);
-          if AHighlight then FFileGrid.SetDropHighlight(itemIdx);
+          if AHighlight then FFileGrid.DropHighlightIndex := itemIdx;
           Exit(True);
         end;
       end;

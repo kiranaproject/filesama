@@ -9,8 +9,7 @@ interface
 
 uses
   Classes, SysUtils, IniFiles, fpcunit, testregistry,
-  ftpas, ftpas.api, ftpas.types, ftpas.app, ftpas.canvas, ftpas.widget, ftpas.controls,
-  ftpas.layouts, ftpas.menus, ftpas.views,
+  Floria.Toolkit,
   Floria.Image.Core,
   FileSama.Model, FileSama.Ops, FileSama.Window, FileSama.Properties, FileSama.Operations, FileSama.Styles,
   FileSama.Thumbnail.Xdg, FileSama.Thumbnail.Service;
@@ -51,12 +50,6 @@ implementation
 
 procedure TFileWindowTest.SetUp();
 begin
-  if not FtIsLibLoaded() then
-  begin
-    if not FtLoadLib() then
-      Fail('Could not load libft.so');
-  end;
-
   try
     FtApp().Initialize();
   except
@@ -104,10 +97,10 @@ begin
   AssertNotNull('StatusRight must be resolved from FTML', FWindow.StatusRight);
 
   AssertEquals('FileTable ColumnCount is 4', 4, FWindow.FileTable.ColumnCount);
-  AssertEquals('FileTable column 0 title', 'Name', FWindow.FileTable.ColumnTitles[0]);
-  AssertEquals('FileTable column 1 title', 'Size', FWindow.FileTable.ColumnTitles[1]);
-  AssertEquals('FileTable column 2 title', 'Modified', FWindow.FileTable.ColumnTitles[2]);
-  AssertEquals('FileTable column 3 title', 'Type', FWindow.FileTable.ColumnTitles[3]);
+  AssertEquals('FileTable column 0 title', 'Name', FWindow.FileTable.Columns[0].Title);
+  AssertEquals('FileTable column 1 title', 'Size', FWindow.FileTable.Columns[1].Title);
+  AssertEquals('FileTable column 2 title', 'Modified', FWindow.FileTable.Columns[2].Title);
+  AssertEquals('FileTable column 3 title', 'Type', FWindow.FileTable.Columns[3].Title);
 end;
 
 procedure TFileWindowTest.TestInitialNavigation();
@@ -318,7 +311,7 @@ begin
   FWindow.ViewMode := fsvmGrid;
   AssertEquals('BtnViewMode hint when ViewMode set to Grid', 'List View', FWindow.BtnViewMode.Hint);
   if FWindow.FileGrid.ItemCount > 0 then
-    AssertEquals('FileGrid item subtext must be empty', '', FWindow.FileGrid.Subtexts[0]);
+    AssertEquals('FileGrid item subtext must be empty', '', FWindow.FileGrid.Items[0].Subtext);
 
   // Select item in grid mode updates status bar
   if FWindow.FileGrid.ItemCount > 0 then
@@ -403,35 +396,35 @@ begin
   AssertNotNull('FileTable must not be nil', table);
 
   // Initial state: Column 0 (Name) should have ascending indicator, others none
-  AssertEquals('Column 0 initial sort order should be ascending', Ord(ftsoAscending), Ord(table.ColumnSortOrders[0]));
-  AssertEquals('Column 1 initial sort order should be none', Ord(ftsoNone), Ord(table.ColumnSortOrders[1]));
-  AssertEquals('Column 2 initial sort order should be none', Ord(ftsoNone), Ord(table.ColumnSortOrders[2]));
-  AssertEquals('Column 3 initial sort order should be none', Ord(ftsoNone), Ord(table.ColumnSortOrders[3]));
+  AssertEquals('Column 0 initial sort order should be ascending', Ord(ftsoAscending), Ord(table.Columns[0].SortOrder));
+  AssertEquals('Column 1 initial sort order should be none', Ord(ftsoNone), Ord(table.Columns[1].SortOrder));
+  AssertEquals('Column 2 initial sort order should be none', Ord(ftsoNone), Ord(table.Columns[2].SortOrder));
+  AssertEquals('Column 3 initial sort order should be none', Ord(ftsoNone), Ord(table.Columns[3].SortOrder));
 
   // Click column 0 -> toggles to descending
   FWindow.HandleColumnClick(table, 0);
-  AssertEquals('Column 0 sort order after click should be descending', Ord(ftsoDescending), Ord(table.ColumnSortOrders[0]));
-  AssertEquals('Column 1 sort order should be none', Ord(ftsoNone), Ord(table.ColumnSortOrders[1]));
+  AssertEquals('Column 0 sort order after click should be descending', Ord(ftsoDescending), Ord(table.Columns[0].SortOrder));
+  AssertEquals('Column 1 sort order should be none', Ord(ftsoNone), Ord(table.Columns[1].SortOrder));
 
   // Click column 1 (Size) -> switches sort column to 1, ascending
   FWindow.HandleColumnClick(table, 1);
-  AssertEquals('Column 0 sort order should be reset to none', Ord(ftsoNone), Ord(table.ColumnSortOrders[0]));
-  AssertEquals('Column 1 sort order should be ascending', Ord(ftsoAscending), Ord(table.ColumnSortOrders[1]));
-  AssertEquals('Column 2 sort order should be none', Ord(ftsoNone), Ord(table.ColumnSortOrders[2]));
+  AssertEquals('Column 0 sort order should be reset to none', Ord(ftsoNone), Ord(table.Columns[0].SortOrder));
+  AssertEquals('Column 1 sort order should be ascending', Ord(ftsoAscending), Ord(table.Columns[1].SortOrder));
+  AssertEquals('Column 2 sort order should be none', Ord(ftsoNone), Ord(table.Columns[2].SortOrder));
 
   // Click column 1 again -> toggles column 1 to descending
   FWindow.HandleColumnClick(table, 1);
-  AssertEquals('Column 1 sort order should be descending', Ord(ftsoDescending), Ord(table.ColumnSortOrders[1]));
+  AssertEquals('Column 1 sort order should be descending', Ord(ftsoDescending), Ord(table.Columns[1].SortOrder));
 
   // Click column 2 (Modified) -> switches sort column to 2, ascending
   FWindow.HandleColumnClick(table, 2);
-  AssertEquals('Column 1 sort order should be reset to none', Ord(ftsoNone), Ord(table.ColumnSortOrders[1]));
-  AssertEquals('Column 2 sort order should be ascending', Ord(ftsoAscending), Ord(table.ColumnSortOrders[2]));
+  AssertEquals('Column 1 sort order should be reset to none', Ord(ftsoNone), Ord(table.Columns[1].SortOrder));
+  AssertEquals('Column 2 sort order should be ascending', Ord(ftsoAscending), Ord(table.Columns[2].SortOrder));
 
   // Click column 3 (Type) -> switches sort column to 3, ascending
   FWindow.HandleColumnClick(table, 3);
-  AssertEquals('Column 2 sort order should be reset to none', Ord(ftsoNone), Ord(table.ColumnSortOrders[2]));
-  AssertEquals('Column 3 sort order should be ascending', Ord(ftsoAscending), Ord(table.ColumnSortOrders[3]));
+  AssertEquals('Column 2 sort order should be reset to none', Ord(ftsoNone), Ord(table.Columns[2].SortOrder));
+  AssertEquals('Column 3 sort order should be ascending', Ord(ftsoAscending), Ord(table.Columns[3].SortOrder));
 end;
 
 procedure TFileWindowTest.TestMultiSelectAndSelectionShortcuts();
@@ -447,18 +440,18 @@ begin
 
   // Ctrl+A / SelectAll selects all rows
   FWindow.MenuSelectAll(nil);
-  AssertEquals('All rows in table should be selected', 3, table.SelectedRowCount);
+  AssertEquals('All rows in table should be selected', 3, table.GetSelectedRowCount());
   AssertTrue('GetSelectedItems returns True', FWindow.GetSelectedItems(items));
   AssertEquals('3 items retrieved from multi-selection', 3, Length(items));
 
   // Clear selection
   table.ClearSelection();
-  AssertEquals('Selection cleared', 0, table.SelectedRowCount);
+  AssertEquals('Selection cleared', 0, table.GetSelectedRowCount());
 
   // Set row selection on individual items
   table.SetRowSelected(0, True);
   table.SetRowSelected(2, True);
-  AssertEquals('Two rows selected', 2, table.SelectedRowCount);
+  AssertEquals('Two rows selected', 2, table.GetSelectedRowCount());
   AssertTrue('Row 0 selected', table.IsRowSelected(0));
   AssertTrue('Row 2 selected', table.IsRowSelected(2));
   AssertTrue('GetSelectedItems returns True for 2 items', FWindow.GetSelectedItems(items));
@@ -471,15 +464,15 @@ begin
   AssertTrue('Grid MultiSelect must be enabled', grid.MultiSelect);
 
   FWindow.MenuSelectAll(nil);
-  AssertEquals('All items in grid should be selected', 3, grid.SelectedCount);
+  AssertEquals('All items in grid should be selected', 3, grid.GetSelectedCount());
   AssertTrue('GetSelectedItems returns True in grid mode', FWindow.GetSelectedItems(items));
   AssertEquals('3 items retrieved from grid multi-selection', 3, Length(items));
 
   grid.ClearSelection();
-  AssertEquals('Grid selection cleared', 0, grid.SelectedCount);
+  AssertEquals('Grid selection cleared', 0, grid.GetSelectedCount());
   grid.SetItemSelected(1, True);
   AssertTrue('Grid item 1 selected', grid.IsItemSelected(1));
-  AssertEquals('Grid selected count is 1', 1, grid.SelectedCount);
+  AssertEquals('Grid selected count is 1', 1, grid.GetSelectedCount());
   AssertTrue('GetSelectedItems returns True for 1 grid item', FWindow.GetSelectedItems(items));
   AssertEquals('1 item retrieved from grid selection', 1, Length(items));
 end;
@@ -496,7 +489,7 @@ begin
   // Select 2 items
   table.SetRowSelected(0, True);
   table.SetRowSelected(1, True);
-  AssertEquals('2 rows selected', 2, table.SelectedRowCount);
+  AssertEquals('2 rows selected', 2, table.GetSelectedRowCount());
 
   // Copy 2 items
   FWindow.MenuCopy(nil);
@@ -583,7 +576,7 @@ begin
   gridItemIdx := -1;
   for i := 0 to FWindow.FileGrid.ItemCount - 1 do
   begin
-    if FWindow.FileGrid.Texts[i] = 'scenic_view.png' then
+    if FWindow.FileGrid.Items[i].Text = 'scenic_view.png' then
     begin
       gridItemIdx := i;
       Break;
@@ -593,7 +586,7 @@ begin
 
   // Poll for background thumbnail completion
   startTick := GetTickCount64();
-  while (FWindow.FileGrid.Icons[gridItemIdx] = nil) and (GetTickCount64() - startTick < 2000) do
+  while (FWindow.FileGrid.Items[gridItemIdx].Icon = nil) and (GetTickCount64() - startTick < 2000) do
   begin
     Sleep(50);
     if GetSharedThumbnailService().GetCachedBitmap(sampleImgPath, 48, 1710000000) <> nil then
@@ -603,7 +596,7 @@ begin
   // Verify thumbnail is cached or loaded
   AssertTrue('Thumbnail processed or cached',
     (GetSharedThumbnailService().GetCachedBitmap(sampleImgPath, 48, 1710000000) <> nil) or
-    (FWindow.FileGrid.Icons[gridItemIdx] <> nil));
+    (FWindow.FileGrid.Items[gridItemIdx].Icon <> nil));
 end;
 
 procedure TFileWindowTest.TestColumnResizeAndPersistence();
@@ -613,36 +606,36 @@ var
 begin
   // 1. Verify AllowColumnResize and per-column minimum widths
   AssertTrue('FileTable AllowColumnResize must be True', FWindow.FileTable.AllowColumnResize);
-  AssertEquals('Column 0 min width 140', 140.0, FWindow.FileTable.GetColumnMinWidth(0), 0.1);
-  AssertEquals('Column 1 min width 70', 70.0, FWindow.FileTable.GetColumnMinWidth(1), 0.1);
-  AssertEquals('Column 2 min width 110', 110.0, FWindow.FileTable.GetColumnMinWidth(2), 0.1);
-  AssertEquals('Column 3 min width 80', 80.0, FWindow.FileTable.GetColumnMinWidth(3), 0.1);
+  AssertEquals('Column 0 min width 140', 140.0, FWindow.FileTable.Columns[0].MinWidth, 0.1);
+  AssertEquals('Column 1 min width 70', 70.0, FWindow.FileTable.Columns[1].MinWidth, 0.1);
+  AssertEquals('Column 2 min width 110', 110.0, FWindow.FileTable.Columns[2].MinWidth, 0.1);
+  AssertEquals('Column 3 min width 80', 80.0, FWindow.FileTable.Columns[3].MinWidth, 0.1);
 
-  AssertEquals('Default col 0 width 320', 320.0, FWindow.FileTable.ColumnWidths[0], 0.1);
-  AssertEquals('Default col 1 width 90', 90.0, FWindow.FileTable.ColumnWidths[1], 0.1);
-  AssertEquals('Default col 2 width 140', 140.0, FWindow.FileTable.ColumnWidths[2], 0.1);
-  AssertEquals('Default col 3 width 90', 90.0, FWindow.FileTable.ColumnWidths[3], 0.1);
+  AssertEquals('Default col 0 width 320', 320.0, FWindow.FileTable.Columns[0].Width, 0.1);
+  AssertEquals('Default col 1 width 90', 90.0, FWindow.FileTable.Columns[1].Width, 0.1);
+  AssertEquals('Default col 2 width 140', 140.0, FWindow.FileTable.Columns[2].Width, 0.1);
+  AssertEquals('Default col 3 width 90', 90.0, FWindow.FileTable.Columns[3].Width, 0.1);
 
   // 2. Verify View menu Auto-Fit & Reset Column Widths items exist and operate
   AssertNotNull('autoFitColumnsItem exists in FTML menu', FWindow.FindMenuItem('autoFitColumnsItem'));
   AssertNotNull('resetColumnsItem exists in FTML menu', FWindow.FindMenuItem('resetColumnsItem'));
 
   FWindow.MenuAutoFitColumns(nil);
-  AssertTrue('AutoFit preserves Name >= MinWidth 140', FWindow.FileTable.ColumnWidths[0] >= 140.0);
+  AssertTrue('AutoFit preserves Name >= MinWidth 140', FWindow.FileTable.Columns[0].Width >= 140.0);
 
-  FWindow.FileTable.ColumnWidths[0] := 410.0;
-  FWindow.FileTable.ColumnWidths[1] := 125.0;
-  FWindow.FileTable.ColumnWidths[2] := 190.0;
-  FWindow.FileTable.ColumnWidths[3] := 130.0;
+  FWindow.FileTable.Columns[0].Width := 410.0;
+  FWindow.FileTable.Columns[1].Width := 125.0;
+  FWindow.FileTable.Columns[2].Width := 190.0;
+  FWindow.FileTable.Columns[3].Width := 130.0;
   FWindow.MenuResetColumns(nil);
-  AssertEquals('Reset col 0 back to 320', 320.0, FWindow.FileTable.ColumnWidths[0], 0.1);
-  AssertEquals('Reset col 1 back to 90', 90.0, FWindow.FileTable.ColumnWidths[1], 0.1);
-  AssertEquals('Reset col 2 back to 140', 140.0, FWindow.FileTable.ColumnWidths[2], 0.1);
-  AssertEquals('Reset col 3 back to 90', 90.0, FWindow.FileTable.ColumnWidths[3], 0.1);
+  AssertEquals('Reset col 0 back to 320', 320.0, FWindow.FileTable.Columns[0].Width, 0.1);
+  AssertEquals('Reset col 1 back to 90', 90.0, FWindow.FileTable.Columns[1].Width, 0.1);
+  AssertEquals('Reset col 2 back to 140', 140.0, FWindow.FileTable.Columns[2].Width, 0.1);
+  AssertEquals('Reset col 3 back to 90', 90.0, FWindow.FileTable.Columns[3].Width, 0.1);
 
   // 3. Customize columns & ViewMode, close FWindow (saves on Destroy), reload into win2
-  FWindow.FileTable.ColumnWidths[0] := 420.0;
-  FWindow.FileTable.ColumnWidths[1] := 115.0;
+  FWindow.FileTable.Columns[0].Width := 420.0;
+  FWindow.FileTable.Columns[1].Width := 115.0;
   FWindow.ViewMode := fsvmGrid;
   FreeAndNil(FWindow);
 
@@ -651,8 +644,8 @@ begin
   win2 := TFileSamaWindow.Create(FTestDir, FConfigFile);
   try
     AssertEquals('Reloaded ViewMode is Grid', Ord(fsvmGrid), Ord(win2.ViewMode));
-    AssertEquals('Reloaded col 0 width 420', 420.0, win2.FileTable.ColumnWidths[0], 0.1);
-    AssertEquals('Reloaded col 1 width 115', 115.0, win2.FileTable.ColumnWidths[1], 0.1);
+    AssertEquals('Reloaded col 0 width 420', 420.0, win2.FileTable.Columns[0].Width, 0.1);
+    AssertEquals('Reloaded col 1 width 115', 115.0, win2.FileTable.Columns[1].Width, 0.1);
 
     // Switch back to List, then apply CLI Grid override and verify saved INI stays List
     win2.ViewMode := fsvmList;
@@ -674,7 +667,7 @@ begin
 
   win3 := TFileSamaWindow.Create(FTestDir, FConfigFile);
   try
-    AssertEquals('Clamped col 0 loads at >= 140', 140.0, win3.FileTable.ColumnWidths[0], 0.1);
+    AssertEquals('Clamped col 0 loads at >= 140', 140.0, win3.FileTable.Columns[0].Width, 0.1);
     AssertEquals('Reloaded ViewMode is List', Ord(fsvmList), Ord(win3.ViewMode));
   finally
     win3.Free();

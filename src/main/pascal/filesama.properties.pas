@@ -9,8 +9,7 @@ interface
 
 uses
   Classes, SysUtils, DateUtils, BaseUnix, ctypes,
-  ftpas, ftpas.types, ftpas.api, ftpas.canvas, ftpas.app, ftpas.widget, ftpas.controls,
-  ftpas.layouts, ftpas.views, ftpas.window, ftpas.ftml,
+  Floria.Toolkit, Floria.Toolkit.FTML,
   FileSama.Model, FileSama.Ops, FileSama.Mime, FileSama.Properties.Thread,
   FileSama.Thumbnail.Service, FileSama.Thumbnail.Generator, FileSama.Styles;
 
@@ -718,7 +717,7 @@ begin
 
   for i := 0 to High(FAppsList) do
   begin
-    rowIdx := FTblApps.AddRow();
+    rowIdx := FTblApps.AddRow([]);
     if FAppsList[i].IsDefault then
       FTblApps.SetCell(rowIdx, 0, FAppsList[i].Name + ' (Default)')
     else
@@ -995,7 +994,7 @@ begin
     begin
       iconName := GetIconName(AItem.Name, AItem.IsDirectory);
       if FtApp().HasIcon(iconName) then
-        FImgIcon.LoadSVGString(FtApp().GetIconSvg(iconName, FtApp().DarkMode));
+        FImgIcon.LoadSVGFromString(FtApp().GetIconSvg(iconName, FtApp().DarkMode));
 
       if not AItem.IsDirectory and TThumbnailGenerator.CanGenerate(AItem.FullPath) then
       begin
@@ -1132,7 +1131,7 @@ begin
     else
     begin
       if FtApp().HasIcon(iconName) then
-        FImgIcon.LoadSVGString(FtApp().GetIconSvg(iconName, FtApp().DarkMode));
+        FImgIcon.LoadSVGFromString(FtApp().GetIconSvg(iconName, FtApp().DarkMode));
 
       if not isDir and hasStat and TThumbnailGenerator.CanGenerate(APath) then
       begin
@@ -1247,9 +1246,9 @@ begin
   if FImgIcon <> nil then
   begin
     if FtApp().HasIcon('folder-open') then
-      FImgIcon.LoadSVGString(FtApp().GetIconSvg('folder-open', FtApp().DarkMode))
+      FImgIcon.LoadSVGFromString(FtApp().GetIconSvg('folder-open', FtApp().DarkMode))
     else if FtApp().HasIcon('file') then
-      FImgIcon.LoadSVGString(FtApp().GetIconSvg('file', FtApp().DarkMode));
+      FImgIcon.LoadSVGFromString(FtApp().GetIconSvg('file', FtApp().DarkMode));
   end;
 
   PopulateOpenWithTable();

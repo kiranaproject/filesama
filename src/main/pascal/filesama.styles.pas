@@ -12,7 +12,7 @@ procedure ApplyFileSamaStyles();
 implementation
 
 uses
-  ftpas.app;
+  Floria.Toolkit;
 
 const
   FILESAMA_CSS =

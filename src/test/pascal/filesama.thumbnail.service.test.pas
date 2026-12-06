@@ -10,7 +10,7 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry,
   Floria.Image.Core,
-  ftpas.types, ftpas.api, ftpas.canvas,
+  Floria.Toolkit,
   FileSama.Thumbnail.Service;
 
 type
@@ -33,8 +33,6 @@ implementation
 
 procedure TThumbnailServiceTest.SetUp();
 begin
-  if not FtIsLibLoaded() then
-    FtLoadLib();
   FService := TThumbnailService.Create(2); // Small capacity 2 for LRU testing
   FNotifiedPath := '';
   FNotifiedCount := 0;

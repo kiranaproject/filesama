@@ -10,7 +10,8 @@ interface
 uses
   Classes, SysUtils, md5, BaseUnix,
   Floria.Image.Core,
-  Floria.Compression.CRC,
+  Floria.Hash.CRC,
+  Floria.Hash.Adler,
   Floria.Compression.Deflate,
   Floria.Compression.Zlib;
 
