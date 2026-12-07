@@ -2311,10 +2311,11 @@ end;
 
 procedure TFileSamaWindow.MenuAbout(Sender: TObject);
 begin
-  FtShowMessage('Samarinda Files (filesama)' + LineEnding +
-                'FTML Desktop File Manager' + LineEnding +
-                'Copyright (c) 2026 Dio Affriza',
-                'About Filesama');
+  FtShowInfo('About Samarinda Files',
+    'A file manager built with Floria Toolkit',
+    'Samarinda Files (filesama) is a file manager built on Floria Toolkit, ' +
+    'with its window UI modelled in FTML and embedded into the executable.' + LineEnding +
+    'Copyright (c) 2026 Dio Affriza');
 end;
 
 procedure TFileSamaWindow.MenuOpenSelection(Sender: TObject);
