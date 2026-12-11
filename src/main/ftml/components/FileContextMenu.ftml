@@ -1,0 +1,56 @@
+ContextMenu {
+  MenuItem {
+    id: ctxOpenItem;
+    text: "Open";
+  }
+  MenuItem {
+    id: ctxOpenNewTabItem;
+    text: "Open in New Tab";
+  }
+  MenuItem {
+    id: ctxRestoreItem;
+    text: "Restore";
+  }
+  MenuItem {
+    id: ctxOpenTerminalItem;
+    text: "Open in Terminal";
+  }
+  Separator { }
+  MenuItem {
+    id: ctxCutItem;
+    text: "Cut";
+    shortcut: "Ctrl+X";
+  }
+  MenuItem {
+    id: ctxCopyItem;
+    text: "Copy";
+    shortcut: "Ctrl+C";
+  }
+  MenuItem {
+    id: ctxPasteItem;
+    text: "Paste";
+    shortcut: "Ctrl+V";
+  }
+  Separator { }
+  MenuItem {
+    id: ctxRenameItem;
+    text: "Rename...";
+    shortcut: "F2";
+  }
+  MenuItem {
+    id: ctxDeleteItem;
+    text: "Move to Trash";
+    shortcut: "Delete";
+  }
+  MenuItem {
+    id: ctxDeletePermanentItem;
+    text: "Delete Permanently";
+    shortcut: "Shift+Delete";
+  }
+  Separator { }
+  MenuItem {
+    id: ctxPropertiesItem;
+    text: "Properties";
+    shortcut: "Alt+Return";
+  }
+}

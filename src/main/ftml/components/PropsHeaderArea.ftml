@@ -1,0 +1,42 @@
+Container {
+  anchors.top: parent.top;
+  anchors.left: parent.left;
+  anchors.right: parent.right;
+  height: 76;
+  padding: 0;
+  drawFrame: false;
+
+  Image {
+    id: imgIcon;
+    x: 20;
+    y: 14;
+    width: 48;
+    height: 48;
+    icon: "file";
+  }
+
+  TextInput {
+    id: txtName;
+    anchors.left: imgIcon.right;
+    anchors.leftMargin: 16;
+    anchors.right: parent.right;
+    anchors.rightMargin: 20;
+    y: 12;
+    height: 28;
+    text: "File Name";
+    style: "font-weight: bold; font-size: 14px;";
+  }
+
+  Label {
+    id: lblType;
+    anchors.left: imgIcon.right;
+    anchors.leftMargin: 16;
+    anchors.right: parent.right;
+    anchors.rightMargin: 20;
+    y: 44;
+    height: 18;
+    text: "Document Type";
+    selectable: true;
+    styleClass: "muted-label";
+  }
+}

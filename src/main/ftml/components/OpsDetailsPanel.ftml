@@ -1,0 +1,75 @@
+import "./FileMetrics.mjs" as Metrics
+
+Container {
+  anchors.left: parent.left;
+  anchors.leftMargin: Metrics.OPS_CARD_MARGIN_X;
+  anchors.right: parent.right;
+  anchors.rightMargin: Metrics.OPS_CARD_MARGIN_X;
+  height: 156;
+  drawFrame: false;
+  visible: false;
+  styleClass: "ops-card";
+
+  DrawingArea {
+    id: areaSpeedGraph;
+    anchors.top: parent.top;
+    anchors.topMargin: 8;
+    anchors.left: parent.left;
+    anchors.leftMargin: 12;
+    anchors.right: parent.right;
+    anchors.rightMargin: 12;
+    height: 84;
+  }
+
+  Container {
+    id: metricsGrid;
+    anchors.top: areaSpeedGraph.bottom;
+    anchors.topMargin: 6;
+    anchors.left: parent.left;
+    anchors.leftMargin: 12;
+    anchors.right: parent.right;
+    anchors.rightMargin: 12;
+    height: 48;
+    drawFrame: false;
+
+    Label {
+      id: lblMetricRemainingBytes;
+      anchors.left: parent.left;
+      y: 2;
+      width: 220;
+      height: 18;
+      text: "Remaining: 0 B";
+      styleClass: "ops-metric";
+    }
+
+    Label {
+      id: lblMetricRemainingItems;
+      anchors.left: parent.left;
+      y: 24;
+      width: 220;
+      height: 18;
+      text: "Items remaining: 0";
+      styleClass: "ops-metric";
+    }
+
+    Label {
+      id: lblMetricSpeedAverage;
+      anchors.right: parent.right;
+      y: 2;
+      width: 200;
+      height: 18;
+      text: "Average speed: -- MB/s";
+      styleClass: "ops-metric-right";
+    }
+
+    Label {
+      id: lblMetricElapsedTime;
+      anchors.right: parent.right;
+      y: 24;
+      width: 200;
+      height: 18;
+      text: "Elapsed time: 0s";
+      styleClass: "ops-metric-right";
+    }
+  }
+}

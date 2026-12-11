@@ -1,0 +1,8 @@
+import "./FileMetrics.mjs" as Metrics
+
+Label {
+  x: Metrics.PROPS_TAB_MARGIN_X;
+  width: Metrics.PROPS_KEY_WIDTH;
+  height: 20;
+  styleClass: "muted-label";
+}

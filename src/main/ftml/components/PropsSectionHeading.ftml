@@ -1,0 +1,7 @@
+import "./FileMetrics.mjs" as Metrics
+
+Label {
+  x: Metrics.PROPS_TAB_MARGIN_X;
+  height: 20;
+  styleClass: "section-title";
+}

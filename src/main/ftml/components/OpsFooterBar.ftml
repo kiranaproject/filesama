@@ -1,0 +1,42 @@
+import "./FileMetrics.mjs" as Metrics
+import "./OpsActionButton.ftml"
+
+Container {
+  anchors.left: parent.left;
+  anchors.right: parent.right;
+  anchors.bottom: parent.bottom;
+  height: Metrics.DIALOG_FOOTER_HEIGHT;
+  padding: 0;
+  drawFrame: false;
+  styleClass: "ops-footer";
+
+  OpsActionButton {
+    id: btnDetailsToggle;
+    anchors.left: parent.left;
+    anchors.leftMargin: Metrics.OPS_CARD_PAD_X;
+    y: 10;
+    width: 134;
+    text: "More details ⌄";
+  }
+
+  OpsActionButton {
+    id: btnCloseAll;
+    anchors.right: parent.right;
+    anchors.rightMargin: Metrics.OPS_CARD_PAD_X;
+    y: 10;
+    width: 76;
+    text: "Close";
+  }
+
+  Label {
+    id: lblOverallSummary;
+    anchors.left: btnDetailsToggle.right;
+    anchors.leftMargin: 12;
+    anchors.right: btnCloseAll.left;
+    anchors.rightMargin: 12;
+    y: 16;
+    height: 18;
+    text: "All operations active";
+    styleClass: "ops-footer-text";
+  }
+}

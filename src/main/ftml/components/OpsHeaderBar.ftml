@@ -1,0 +1,28 @@
+Container {
+  anchors.top: parent.top;
+  anchors.left: parent.left;
+  anchors.right: parent.right;
+  height: 52;
+  padding: 0;
+  drawFrame: false;
+  styleClass: "ops-header";
+
+  Image {
+    id: imgHeaderIcon;
+    x: 16;
+    y: 14;
+    width: 24;
+    height: 24;
+    icon: "system-file-manager";
+  }
+
+  Label {
+    id: lblHeaderTitle;
+    x: 48;
+    y: 16;
+    width: 240;
+    height: 20;
+    text: "File Operations";
+    styleClass: "ops-header-title";
+  }
+}

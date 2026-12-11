@@ -1,0 +1,11 @@
+import "./FileMetrics.mjs" as Metrics
+
+Label {
+  anchors.right: parent.right;
+  anchors.rightMargin: Metrics.OPS_CARD_PAD_X;
+  y: 12;
+  width: 60;
+  height: 20;
+  text: "0%";
+  styleClass: "ops-card-percent";
+}

@@ -1,0 +1,6 @@
+ComboBox {
+  x: 115;
+  width: 170;
+  height: 28;
+  items: "Read and write, Read-only, None";
+}

@@ -1,0 +1,7 @@
+import "./FileMetrics.mjs" as Metrics
+
+Button {
+  y: Metrics.TOOLBAR_BTN_TOP;
+  width: Metrics.TOOLBAR_BTN_SIZE;
+  height: Metrics.TOOLBAR_BTN_SIZE;
+}

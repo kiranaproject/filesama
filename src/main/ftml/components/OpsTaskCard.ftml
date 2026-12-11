@@ -1,0 +1,11 @@
+import "./FileMetrics.mjs" as Metrics
+
+Container {
+  anchors.left: parent.left;
+  anchors.leftMargin: Metrics.OPS_CARD_MARGIN_X;
+  anchors.right: parent.right;
+  anchors.rightMargin: Metrics.OPS_CARD_MARGIN_X;
+  height: Metrics.OPS_CARD_HEIGHT;
+  drawFrame: false;
+  styleClass: "ops-card";
+}

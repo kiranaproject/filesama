@@ -1,0 +1,68 @@
+import "./FileMetrics.mjs" as Metrics
+
+Container {
+  width: Metrics.SIDEBAR_WIDTH;
+  padding: 0;
+  drawFrame: false;
+  style: "border: none; box-shadow: none;";
+
+  TreeView {
+    id: placesTree;
+    anchors.fill: parent;
+    paddingX: 12;
+    paddingY: 14;
+    itemHeight: 28;
+    indentWidth: 16;
+    drawFrame: false;
+    style: "background-color: transparent; border: none; box-shadow: none;";
+
+    TreeNode {
+      text: "Computer";
+      isHeader: true;
+      expanded: true;
+
+      TreeNode {
+        text: "Home";
+        expanded: true;
+      }
+      TreeNode {
+        text: "Desktop";
+        expanded: true;
+      }
+      TreeNode {
+        text: "Documents";
+        expanded: true;
+      }
+      TreeNode {
+        text: "Downloads";
+        expanded: true;
+      }
+      TreeNode {
+        text: "Pictures";
+        expanded: true;
+      }
+      TreeNode {
+        text: "Music";
+        expanded: true;
+      }
+      TreeNode {
+        text: "Videos";
+        expanded: true;
+      }
+      TreeNode {
+        text: "Root";
+        expanded: true;
+      }
+      TreeNode {
+        text: "Trash";
+        expanded: true;
+      }
+    }
+
+    TreeNode {
+      text: "Devices";
+      isHeader: true;
+      expanded: true;
+    }
+  }
+}

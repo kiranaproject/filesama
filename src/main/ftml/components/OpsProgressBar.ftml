@@ -1,0 +1,12 @@
+import "./FileMetrics.mjs" as Metrics
+
+ProgressBar {
+  anchors.left: parent.left;
+  anchors.leftMargin: Metrics.OPS_CARD_PAD_X;
+  anchors.right: parent.right;
+  anchors.rightMargin: Metrics.OPS_CARD_PAD_X;
+  y: 60;
+  height: 12;
+  value: 0.0;
+  style: "border-radius: 6px;";
+}

@@ -1,0 +1,8 @@
+import "./FileMetrics.mjs" as Metrics
+
+Label {
+  anchors.right: parent.right;
+  anchors.rightMargin: Metrics.PROPS_TAB_MARGIN_X;
+  height: 20;
+  selectable: true;
+}

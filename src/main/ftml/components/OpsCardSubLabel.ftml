@@ -1,0 +1,10 @@
+import "./FileMetrics.mjs" as Metrics
+
+Label {
+  anchors.left: parent.left;
+  anchors.leftMargin: Metrics.OPS_CARD_PAD_X;
+  anchors.right: parent.right;
+  anchors.rightMargin: Metrics.OPS_CARD_PAD_X;
+  height: 18;
+  styleClass: "ops-card-sub";
+}

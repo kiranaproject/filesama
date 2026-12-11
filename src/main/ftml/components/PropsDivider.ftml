@@ -1,0 +1,9 @@
+import "./FileMetrics.mjs" as Metrics
+
+Container {
+  x: Metrics.PROPS_TAB_MARGIN_X;
+  width: Metrics.PROPS_DIVIDER_WIDTH;
+  height: 1;
+  drawFrame: false;
+  styleClass: "props-divider";
+}

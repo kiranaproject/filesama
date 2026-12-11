@@ -1,0 +1,7 @@
+import "./FileMetrics.mjs" as Metrics
+
+Button {
+  y: 9;
+  width: Metrics.DIALOG_BTN_WIDTH;
+  height: Metrics.DIALOG_BTN_HEIGHT;
+}

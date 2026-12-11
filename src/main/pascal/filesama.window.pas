@@ -79,6 +79,7 @@ type
     { Dynamic icon bitmap cache }
     FIconCache          : TStringList;
     FPlaceIcons         : array[TFileSamaPlaceIconKind] of TFtBitmap;
+    FPlaceIconsDark     : array[TFileSamaPlaceIconKind] of TFtBitmap;
     FPlaceIconsSelected : array[TFileSamaPlaceIconKind] of TFtBitmap;
     FSearchRecursive : Boolean;
     FConfigPath      : string;
@@ -429,6 +430,7 @@ begin
   for k := Low(TFileSamaPlaceIconKind) to High(TFileSamaPlaceIconKind) do
   begin
     FPlaceIcons[k] := FtApp().GetIconBitmap(PLACE_ICON_NAMES[k], 16, 16, False);
+    FPlaceIconsDark[k] := FtApp().GetIconBitmap(PLACE_ICON_NAMES[k], 16, 16, True);
     FPlaceIconsSelected[k] := FtApp().GetIconBitmap(PLACE_ICON_NAMES[k] + '-white', 16, 16, False);
   end;
 end;
@@ -449,6 +451,7 @@ begin
   for k := Low(TFileSamaPlaceIconKind) to High(TFileSamaPlaceIconKind) do
   begin
     FreeAndNil(FPlaceIcons[k]);
+    FreeAndNil(FPlaceIconsDark[k]);
     FreeAndNil(FPlaceIconsSelected[k]);
   end;
 end;
@@ -534,6 +537,7 @@ var
     n := FPlacesTree.AddNode(AText, AParent);
     n.Expanded := True;
     n.SetIcon(FPlaceIcons[AKind]);
+    n.IconDark := FPlaceIconsDark[AKind];
     n.IconSelected := FPlaceIconsSelected[AKind];
     GetMem(pathBuf, Length(APath) + 1);
     Move(Pointer(APath)^, pathBuf^, Length(APath));

@@ -1,0 +1,32 @@
+import "./FileMetrics.mjs" as Metrics
+import "./DialogFooterButton.ftml"
+
+Container {
+  anchors.left: parent.left;
+  anchors.right: parent.right;
+  anchors.bottom: parent.bottom;
+  height: Metrics.DIALOG_FOOTER_HEIGHT;
+  drawFrame: false;
+  styleClass: "props-bottom-bar";
+
+  DialogFooterButton {
+    id: btnCancel;
+    anchors.right: btnApply.left;
+    anchors.rightMargin: 8;
+    text: "Cancel";
+  }
+
+  DialogFooterButton {
+    id: btnApply;
+    anchors.right: btnOk.left;
+    anchors.rightMargin: 8;
+    text: "Apply";
+  }
+
+  DialogFooterButton {
+    id: btnOk;
+    anchors.right: parent.right;
+    anchors.rightMargin: Metrics.PROPS_OUTER_MARGIN_X;
+    text: "OK";
+  }
+}

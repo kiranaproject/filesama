@@ -4,146 +4,27 @@
 // Declarative markup defines the menu bar, left places sidebar,
 // content area with navigation toolbar, file table, status bar, and context menu.
 //
+import "./components/FileMetrics.mjs" as Metrics
+import "./components/FileMenuBar.ftml"
+import "./components/PlacesSidebar.ftml"
+import "./components/ToolIconButton.ftml"
+import "./components/FileContextMenu.ftml"
+
 Container {
   id: root;
-  width: 1040;
-  height: 680;
+  width: Metrics.WINDOW_WIDTH;
+  height: Metrics.WINDOW_HEIGHT;
 
-  MainMenu {
+  FileMenuBar {
     id: menuBar;
-    anchors.top: parent.top;
-    anchors.left: parent.left;
-    anchors.right: parent.right;
-    height: 28;
-
-    Menu {
-      title: "File";
-      MenuItem { id: newFolderItem; text: "New Folder";      shortcut: "Ctrl+Shift+N"; }
-      Separator { }
-      MenuItem { id: propertiesItem; text: "Properties";     shortcut: "Alt+Return"; }
-      Separator { }
-      MenuItem { id: quitItem;       text: "Quit";           shortcut: "Ctrl+Q"; }
-    }
-
-    Menu {
-      title: "Edit";
-      MenuItem { id: cutItem;             text: "Cut";                 shortcut: "Ctrl+X"; }
-      MenuItem { id: copyItem;            text: "Copy";                shortcut: "Ctrl+C"; }
-      MenuItem { id: pasteItem;           text: "Paste";               shortcut: "Ctrl+V"; }
-      Separator { }
-      MenuItem { id: renameItem;          text: "Rename...";           shortcut: "F2"; }
-      MenuItem { id: deleteItem;          text: "Move to Trash";       shortcut: "Delete"; }
-      MenuItem { id: deletePermanentItem; text: "Delete Permanently";  shortcut: "Shift+Delete"; }
-      Separator { }
-      MenuItem { id: selectAllItem;       text: "Select All";          shortcut: "Ctrl+A"; }
-      Separator { }
-      MenuItem { id: searchItem;          text: "Search...";           shortcut: "Ctrl+F"; }
-      MenuItem { id: searchRecursiveItem; text: "Search Recursively";  shortcut: "Ctrl+Shift+F"; }
-    }
-
-    Menu {
-      title: "View";
-      MenuItem { id: refreshItem;        text: "Refresh";             shortcut: "F5"; }
-      Separator { }
-      MenuItem { id: showHiddenItem;     text: "Show Hidden Files";   checkable: true; shortcut: "Ctrl+H"; }
-      Separator { }
-      MenuItem { id: autoFitColumnsItem; text: "Auto-Fit Columns"; }
-      MenuItem { id: resetColumnsItem;   text: "Reset Column Widths"; }
-    }
-
-    Menu {
-      title: "Go";
-      MenuItem { id: goHomeItem;      text: "Home";           shortcut: "Alt+Home"; }
-      MenuItem { id: goDesktopItem;   text: "Desktop"; }
-      MenuItem { id: goDocumentsItem; text: "Documents"; }
-      MenuItem { id: goDownloadsItem; text: "Downloads"; }
-      Separator { }
-      MenuItem { id: goParentItem;    text: "Parent Directory"; shortcut: "Alt+Up"; }
-      MenuItem { id: goRootItem;      text: "Root Filesystem"; }
-      MenuItem { id: goLocationItem;  text: "Location...";     shortcut: "Ctrl+L"; }
-    }
-
-    Menu {
-      title: "Tools";
-      MenuItem { id: openTerminalItem; text: "Open Terminal Here"; shortcut: "Ctrl+Shift+T"; }
-    }
-
-    Menu {
-      title: "Help";
-      MenuItem { id: aboutItem; text: "About Samarinda Files"; }
-    }
   }
 
   // ── Places Sidebar (Full height beneath menuBar, borderless like TFtFileDialog) ──
-  Container {
+  PlacesSidebar {
     id: sidebar;
     anchors.top: menuBar.bottom;
     anchors.left: parent.left;
     anchors.bottom: statusBar.top;
-    width: 190;
-    padding: 0;
-    drawFrame: false;
-    style: "border: none; box-shadow: none;";
-
-    TreeView {
-      id: placesTree;
-      anchors.fill: parent;
-      paddingX: 12;
-      paddingY: 14;
-      itemHeight: 28;
-      indentWidth: 16;
-      drawFrame: false;
-      style: "background-color: transparent; border: none; box-shadow: none;";
-
-      TreeNode {
-        text: "Computer";
-        isHeader: true;
-        expanded: true;
-
-        TreeNode {
-          text: "Home";
-          expanded: true;
-        }
-        TreeNode {
-          text: "Desktop";
-          expanded: true;
-        }
-        TreeNode {
-          text: "Documents";
-          expanded: true;
-        }
-        TreeNode {
-          text: "Downloads";
-          expanded: true;
-        }
-        TreeNode {
-          text: "Pictures";
-          expanded: true;
-        }
-        TreeNode {
-          text: "Music";
-          expanded: true;
-        }
-        TreeNode {
-          text: "Videos";
-          expanded: true;
-        }
-        TreeNode {
-          text: "Root";
-          expanded: true;
-        }
-        TreeNode {
-          text: "Trash";
-          expanded: true;
-        }
-      }
-
-      TreeNode {
-        text: "Devices";
-        isHeader: true;
-        expanded: true;
-      }
-    }
   }
 
   // ── Right Content Area ──
@@ -162,9 +43,9 @@ Container {
       anchors.top: parent.top;
       anchors.topMargin: 0;
       anchors.left: parent.left;
-      anchors.leftMargin: 8;
+      anchors.leftMargin: Metrics.CONTENT_PAD_X;
       anchors.right: parent.right;
-      anchors.rightMargin: 8;
+      anchors.rightMargin: Metrics.CONTENT_PAD_X;
       height: 0;
       tabHeight: 34;
       minTabWidth: 96;
@@ -180,41 +61,37 @@ Container {
       anchors.top: tabNotebook.bottom;
       anchors.topMargin: 4;
       anchors.left: parent.left;
-      anchors.leftMargin: 8;
+      anchors.leftMargin: Metrics.CONTENT_PAD_X;
       anchors.right: parent.right;
-      anchors.rightMargin: 8;
-      height: 34;
+      anchors.rightMargin: Metrics.CONTENT_PAD_X;
+      height: Metrics.TOOLBAR_HEIGHT;
       padding: 0;
       drawFrame: false;
 
-      Button {
+      ToolIconButton {
         id: btnBack;
-        x: 0; y: 2;
-        width: 30; height: 30;
+        x: 0;
         icon: "nav-back";
         hint: "Back (Alt+Left, Backspace)";
       }
 
-      Button {
+      ToolIconButton {
         id: btnForward;
-        x: 34; y: 2;
-        width: 30; height: 30;
+        x: 34;
         icon: "nav-forward";
         hint: "Forward (Alt+Right)";
       }
 
-      Button {
+      ToolIconButton {
         id: btnUp;
-        x: 68; y: 2;
-        width: 30; height: 30;
+        x: 68;
         icon: "nav-up";
         hint: "Parent Directory (Alt+Up)";
       }
 
-      Button {
+      ToolIconButton {
         id: btnHome;
-        x: 102; y: 2;
-        width: 30; height: 30;
+        x: 102;
         icon: "outline-home";
         hint: "Home (Alt+Home)";
       }
@@ -225,28 +102,24 @@ Container {
         anchors.leftMargin: 6;
         anchors.right: btnNewFolder.left;
         anchors.rightMargin: 6;
-        y: 2;
-        height: 30;
+        y: Metrics.TOOLBAR_BTN_TOP;
+        height: Metrics.TOOLBAR_BTN_SIZE;
         mode: "breadcrumbs";
         rootDisplayName: "Filesystem";
       }
 
-      Button {
+      ToolIconButton {
         id: btnNewFolder;
         anchors.right: btnViewMode.left;
         anchors.rightMargin: 6;
-        y: 2;
-        width: 30; height: 30;
         icon: "new-folder";
         hint: "New Folder (Ctrl+Shift+N)";
       }
 
-      Button {
+      ToolIconButton {
         id: btnViewMode;
         anchors.right: searchEntry.left;
         anchors.rightMargin: 6;
-        y: 2;
-        width: 30; height: 30;
         icon: "view-grid";
         hint: "Grid View";
       }
@@ -254,9 +127,9 @@ Container {
       TextInput {
         id: searchEntry;
         anchors.right: parent.right;
-        y: 2;
+        y: Metrics.TOOLBAR_BTN_TOP;
         width: 150;
-        height: 30;
+        height: Metrics.TOOLBAR_BTN_SIZE;
         placeholder: "Filter...";
       }
     }
@@ -267,9 +140,9 @@ Container {
       anchors.top: toolBar.bottom;
       anchors.topMargin: 0;
       anchors.left: parent.left;
-      anchors.leftMargin: 8;
+      anchors.leftMargin: Metrics.CONTENT_PAD_X;
       anchors.right: parent.right;
-      anchors.rightMargin: 8;
+      anchors.rightMargin: Metrics.CONTENT_PAD_X;
       height: 0;
       visible: false;
       styleClass: "trash-banner";
@@ -368,7 +241,7 @@ Container {
     anchors.left: parent.left;
     anchors.right: parent.right;
     anchors.bottom: parent.bottom;
-    height: 26;
+    height: Metrics.STATUSBAR_HEIGHT;
     padding: 0;
     drawFrame: false;
 
@@ -398,62 +271,7 @@ Container {
     }
   }
 
-  ContextMenu {
+  FileContextMenu {
     id: fileContextMenu;
-
-    MenuItem {
-      id: ctxOpenItem;
-      text: "Open";
-    }
-    MenuItem {
-      id: ctxOpenNewTabItem;
-      text: "Open in New Tab";
-    }
-    MenuItem {
-      id: ctxRestoreItem;
-      text: "Restore";
-    }
-    MenuItem {
-      id: ctxOpenTerminalItem;
-      text: "Open in Terminal";
-    }
-    Separator { }
-    MenuItem {
-      id: ctxCutItem;
-      text: "Cut";
-      shortcut: "Ctrl+X";
-    }
-    MenuItem {
-      id: ctxCopyItem;
-      text: "Copy";
-      shortcut: "Ctrl+C";
-    }
-    MenuItem {
-      id: ctxPasteItem;
-      text: "Paste";
-      shortcut: "Ctrl+V";
-    }
-    Separator { }
-    MenuItem {
-      id: ctxRenameItem;
-      text: "Rename...";
-      shortcut: "F2";
-    }
-    MenuItem {
-      id: ctxDeleteItem;
-      text: "Move to Trash";
-      shortcut: "Delete";
-    }
-    MenuItem {
-      id: ctxDeletePermanentItem;
-      text: "Delete Permanently";
-      shortcut: "Shift+Delete";
-    }
-    Separator { }
-    MenuItem {
-      id: ctxPropertiesItem;
-      text: "Properties";
-      shortcut: "Alt+Return";
-    }
   }
 }

@@ -1,0 +1,65 @@
+import "./FileMetrics.mjs" as Metrics
+
+MainMenu {
+  anchors.top: parent.top;
+  anchors.left: parent.left;
+  anchors.right: parent.right;
+  height: Metrics.MENUBAR_HEIGHT;
+
+  Menu {
+    title: "File";
+    MenuItem { id: newFolderItem; text: "New Folder";      shortcut: "Ctrl+Shift+N"; }
+    Separator { }
+    MenuItem { id: propertiesItem; text: "Properties";     shortcut: "Alt+Return"; }
+    Separator { }
+    MenuItem { id: quitItem;       text: "Quit";           shortcut: "Ctrl+Q"; }
+  }
+
+  Menu {
+    title: "Edit";
+    MenuItem { id: cutItem;             text: "Cut";                 shortcut: "Ctrl+X"; }
+    MenuItem { id: copyItem;            text: "Copy";                shortcut: "Ctrl+C"; }
+    MenuItem { id: pasteItem;           text: "Paste";               shortcut: "Ctrl+V"; }
+    Separator { }
+    MenuItem { id: renameItem;          text: "Rename...";           shortcut: "F2"; }
+    MenuItem { id: deleteItem;          text: "Move to Trash";       shortcut: "Delete"; }
+    MenuItem { id: deletePermanentItem; text: "Delete Permanently";  shortcut: "Shift+Delete"; }
+    Separator { }
+    MenuItem { id: selectAllItem;       text: "Select All";          shortcut: "Ctrl+A"; }
+    Separator { }
+    MenuItem { id: searchItem;          text: "Search...";           shortcut: "Ctrl+F"; }
+    MenuItem { id: searchRecursiveItem; text: "Search Recursively";  shortcut: "Ctrl+Shift+F"; }
+  }
+
+  Menu {
+    title: "View";
+    MenuItem { id: refreshItem;        text: "Refresh";             shortcut: "F5"; }
+    Separator { }
+    MenuItem { id: showHiddenItem;     text: "Show Hidden Files";   checkable: true; shortcut: "Ctrl+H"; }
+    Separator { }
+    MenuItem { id: autoFitColumnsItem; text: "Auto-Fit Columns"; }
+    MenuItem { id: resetColumnsItem;   text: "Reset Column Widths"; }
+  }
+
+  Menu {
+    title: "Go";
+    MenuItem { id: goHomeItem;      text: "Home";           shortcut: "Alt+Home"; }
+    MenuItem { id: goDesktopItem;   text: "Desktop"; }
+    MenuItem { id: goDocumentsItem; text: "Documents"; }
+    MenuItem { id: goDownloadsItem; text: "Downloads"; }
+    Separator { }
+    MenuItem { id: goParentItem;    text: "Parent Directory"; shortcut: "Alt+Up"; }
+    MenuItem { id: goRootItem;      text: "Root Filesystem"; }
+    MenuItem { id: goLocationItem;  text: "Location...";     shortcut: "Ctrl+L"; }
+  }
+
+  Menu {
+    title: "Tools";
+    MenuItem { id: openTerminalItem; text: "Open Terminal Here"; shortcut: "Ctrl+Shift+T"; }
+  }
+
+  Menu {
+    title: "Help";
+    MenuItem { id: aboutItem; text: "About Samarinda Files"; }
+  }
+}

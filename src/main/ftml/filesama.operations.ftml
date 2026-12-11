@@ -3,42 +3,26 @@
 // filesama.operations.ftml — consolidated file operations progress dialog layout
 // Copyright (c) 2026 Dio Affriza — SPDX-License-Identifier: MPL-2.0
 //
+import "./components/FileMetrics.mjs" as Metrics
+import "./components/OpsHeaderBar.ftml"
+import "./components/OpsTaskCard.ftml"
+import "./components/OpsCardTitleLabel.ftml"
+import "./components/OpsCardPercentLabel.ftml"
+import "./components/OpsCardSubLabel.ftml"
+import "./components/OpsProgressBar.ftml"
+import "./components/OpsActionButton.ftml"
+import "./components/OpsDetailsPanel.ftml"
+import "./components/OpsFooterBar.ftml"
+
 Container {
   id: root;
-  width: 520;
-  height: 380;
+  width: Metrics.OPS_WIDTH;
+  height: Metrics.OPS_HEIGHT;
   drawFrame: false;
   styleClass: "dialog-root";
 
-  // ── Header Bar ──
-  Container {
+  OpsHeaderBar {
     id: headerArea;
-    anchors.top: parent.top;
-    anchors.left: parent.left;
-    anchors.right: parent.right;
-    height: 52;
-    padding: 0;
-    drawFrame: false;
-    styleClass: "ops-header";
-
-    Image {
-      id: imgHeaderIcon;
-      x: 16;
-      y: 14;
-      width: 24;
-      height: 24;
-      icon: "system-file-manager";
-    }
-
-    Label {
-      id: lblHeaderTitle;
-      x: 48;
-      y: 16;
-      width: 240;
-      height: 20;
-      text: "File Operations";
-      styleClass: "ops-header-title";
-    }
   }
 
   // ── Scrollable Tasks Area ──
@@ -53,104 +37,57 @@ Container {
     style: "background-color: transparent;";
 
     // ── Primary Task Card (Single or top task) ──
-    Container {
+    OpsTaskCard {
       id: taskCardPrimary;
       anchors.top: parent.top;
-      anchors.topMargin: 12;
-      anchors.left: parent.left;
-      anchors.leftMargin: 16;
-      anchors.right: parent.right;
-      anchors.rightMargin: 16;
-      height: 148;
-      drawFrame: false;
-      styleClass: "ops-card";
+      anchors.topMargin: Metrics.OPS_CARD_GAP;
 
-      Label {
+      OpsCardPercentLabel {
         id: lblPrimaryPercent;
-        anchors.right: parent.right;
-        anchors.rightMargin: 16;
-        y: 12;
-        width: 60;
-        height: 20;
-        text: "0%";
-        styleClass: "ops-card-percent";
       }
 
-      Label {
+      OpsCardTitleLabel {
         id: lblPrimaryTitle;
-        anchors.left: parent.left;
-        anchors.leftMargin: 16;
         anchors.right: lblPrimaryPercent.left;
         anchors.rightMargin: 8;
-        y: 12;
-        height: 20;
         text: "Preparing operation...";
-        styleClass: "ops-card-title";
       }
 
-      Label {
+      OpsCardSubLabel {
         id: lblPrimaryCurrentFile;
-        anchors.left: parent.left;
-        anchors.leftMargin: 16;
-        anchors.right: parent.right;
-        anchors.rightMargin: 16;
         y: 36;
-        height: 18;
         text: "";
         selectable: true;
-        styleClass: "ops-card-sub";
       }
 
-      ProgressBar {
+      OpsProgressBar {
         id: pbPrimary;
-        anchors.left: parent.left;
-        anchors.leftMargin: 16;
-        anchors.right: parent.right;
-        anchors.rightMargin: 16;
-        y: 60;
-        height: 12;
-        value: 0.0;
-        style: "border-radius: 6px;";
       }
 
-      Label {
+      OpsCardSubLabel {
         id: lblPrimaryStats;
-        anchors.left: parent.left;
-        anchors.leftMargin: 16;
-        anchors.right: parent.right;
-        anchors.rightMargin: 16;
         y: 80;
-        height: 18;
         text: "Calculating speed and remaining time...";
-        styleClass: "ops-card-sub";
       }
 
-      // Action toolbar for primary task
       Container {
         id: primaryActionToolbar;
         anchors.left: parent.left;
-        anchors.leftMargin: 16;
+        anchors.leftMargin: Metrics.OPS_CARD_PAD_X;
         y: 104;
         width: 172;
         height: 32;
         drawFrame: false;
 
-        Button {
+        OpsActionButton {
           id: btnPrimaryPause;
           x: 0;
-          y: 2;
-          width: 80;
-          height: 28;
           text: "Pause";
-          styleClass: "ops-btn";
         }
 
-        Button {
+        OpsActionButton {
           id: btnPrimaryCancel;
           x: 88;
-          y: 2;
-          width: 80;
-          height: 28;
           text: "Cancel";
           styleClass: "ops-btn-danger";
         }
@@ -158,182 +95,65 @@ Container {
     }
 
     // ── Details Panel (collapsible throughput graph & metrics) ──
-    Container {
+    OpsDetailsPanel {
       id: detailsPanel;
       anchors.top: taskCardPrimary.bottom;
-      anchors.topMargin: 12;
-      anchors.left: parent.left;
-      anchors.leftMargin: 16;
-      anchors.right: parent.right;
-      anchors.rightMargin: 16;
-      height: 156;
-      drawFrame: false;
-      visible: false;
-      styleClass: "ops-card";
-
-      DrawingArea {
-        id: areaSpeedGraph;
-        anchors.top: parent.top;
-        anchors.topMargin: 8;
-        anchors.left: parent.left;
-        anchors.leftMargin: 12;
-        anchors.right: parent.right;
-        anchors.rightMargin: 12;
-        height: 84;
-      }
-
-      Container {
-        id: metricsGrid;
-        anchors.top: areaSpeedGraph.bottom;
-        anchors.topMargin: 6;
-        anchors.left: parent.left;
-        anchors.leftMargin: 12;
-        anchors.right: parent.right;
-        anchors.rightMargin: 12;
-        height: 48;
-        drawFrame: false;
-
-        Label {
-          id: lblMetricRemainingBytes;
-          anchors.left: parent.left;
-          y: 2;
-          width: 220;
-          height: 18;
-          text: "Remaining: 0 B";
-          styleClass: "ops-metric";
-        }
-
-        Label {
-          id: lblMetricRemainingItems;
-          anchors.left: parent.left;
-          y: 24;
-          width: 220;
-          height: 18;
-          text: "Items remaining: 0";
-          styleClass: "ops-metric";
-        }
-
-        Label {
-          id: lblMetricSpeedAverage;
-          anchors.right: parent.right;
-          y: 2;
-          width: 200;
-          height: 18;
-          text: "Average speed: -- MB/s";
-          styleClass: "ops-metric-right";
-        }
-
-        Label {
-          id: lblMetricElapsedTime;
-          anchors.right: parent.right;
-          y: 24;
-          width: 200;
-          height: 18;
-          text: "Elapsed time: 0s";
-          styleClass: "ops-metric-right";
-        }
-      }
+      anchors.topMargin: Metrics.OPS_CARD_GAP;
     }
 
     // ── Secondary Task Card (for concurrent/queued task) ──
-    Container {
+    OpsTaskCard {
       id: taskCardSecondary;
       anchors.top: taskCardPrimary.bottom;
-      anchors.topMargin: 12;
-      anchors.left: parent.left;
-      anchors.leftMargin: 16;
-      anchors.right: parent.right;
-      anchors.rightMargin: 16;
-      height: 148;
-      drawFrame: false;
+      anchors.topMargin: Metrics.OPS_CARD_GAP;
       visible: false;
-      styleClass: "ops-card";
 
-      Label {
+      OpsCardPercentLabel {
         id: lblSecondaryPercent;
-        anchors.right: parent.right;
-        anchors.rightMargin: 16;
-        y: 12;
-        width: 60;
-        height: 20;
-        text: "0%";
-        styleClass: "ops-card-percent";
       }
 
-      Label {
+      OpsCardTitleLabel {
         id: lblSecondaryTitle;
-        anchors.left: parent.left;
-        anchors.leftMargin: 16;
         anchors.right: lblSecondaryPercent.left;
         anchors.rightMargin: 8;
-        y: 12;
-        height: 20;
         text: "Queued operation...";
-        styleClass: "ops-card-title";
       }
 
-      Label {
+      OpsCardSubLabel {
         id: lblSecondaryCurrentFile;
-        anchors.left: parent.left;
-        anchors.leftMargin: 16;
-        anchors.right: parent.right;
-        anchors.rightMargin: 16;
         y: 36;
-        height: 18;
         text: "";
         selectable: true;
-        styleClass: "ops-card-sub";
       }
 
-      ProgressBar {
+      OpsProgressBar {
         id: pbSecondary;
-        anchors.left: parent.left;
-        anchors.leftMargin: 16;
-        anchors.right: parent.right;
-        anchors.rightMargin: 16;
-        y: 60;
-        height: 12;
-        value: 0.0;
-        style: "border-radius: 6px;";
       }
 
-      Label {
+      OpsCardSubLabel {
         id: lblSecondaryStats;
-        anchors.left: parent.left;
-        anchors.leftMargin: 16;
-        anchors.right: parent.right;
-        anchors.rightMargin: 16;
         y: 80;
-        height: 18;
         text: "";
-        styleClass: "ops-card-sub";
       }
 
       Container {
         id: secondaryActionToolbar;
         anchors.left: parent.left;
-        anchors.leftMargin: 16;
+        anchors.leftMargin: Metrics.OPS_CARD_PAD_X;
         y: 104;
         width: 172;
         height: 32;
         drawFrame: false;
 
-        Button {
+        OpsActionButton {
           id: btnSecondaryPause;
           x: 0;
-          y: 2;
-          width: 80;
-          height: 28;
           text: "Pause";
-          styleClass: "ops-btn";
         }
 
-        Button {
+        OpsActionButton {
           id: btnSecondaryCancel;
           x: 88;
-          y: 2;
-          width: 80;
-          height: 28;
           text: "Cancel";
           styleClass: "ops-btn-danger";
         }
@@ -341,25 +161,19 @@ Container {
     }
 
     // ── Conflict Resolution Card ──
-    Container {
+    OpsTaskCard {
       id: conflictCard;
       anchors.top: parent.top;
-      anchors.topMargin: 12;
-      anchors.left: parent.left;
-      anchors.leftMargin: 16;
-      anchors.right: parent.right;
-      anchors.rightMargin: 16;
-      height: 148;
-      drawFrame: false;
+      anchors.topMargin: Metrics.OPS_CARD_GAP;
       visible: false;
       styleClass: "ops-conflict-card";
 
       Label {
         id: lblConflictTitle;
         anchors.left: parent.left;
-        anchors.leftMargin: 16;
+        anchors.leftMargin: Metrics.OPS_CARD_PAD_X;
         anchors.right: parent.right;
-        anchors.rightMargin: 16;
+        anchors.rightMargin: Metrics.OPS_CARD_PAD_X;
         y: 12;
         height: 20;
         text: "File conflict: File already exists";
@@ -369,9 +183,9 @@ Container {
       Label {
         id: lblConflictDetail;
         anchors.left: parent.left;
-        anchors.leftMargin: 16;
+        anchors.leftMargin: Metrics.OPS_CARD_PAD_X;
         anchors.right: parent.right;
-        anchors.rightMargin: 16;
+        anchors.rightMargin: Metrics.OPS_CARD_PAD_X;
         y: 36;
         height: 36;
         text: "A file with the same name already exists in the destination folder.";
@@ -381,49 +195,42 @@ Container {
       Container {
         id: conflictActionsArea;
         anchors.left: parent.left;
-        anchors.leftMargin: 16;
+        anchors.leftMargin: Metrics.OPS_CARD_PAD_X;
         y: 78;
         width: 300;
         height: 32;
         drawFrame: false;
 
-        Button {
+        OpsActionButton {
           id: btnConflictReplace;
           x: 0;
           y: 0;
-          width: 80;
-          height: 28;
           text: "Replace";
           styleClass: "ops-btn-primary";
         }
 
-        Button {
+        OpsActionButton {
           id: btnConflictSkip;
           x: 88;
           y: 0;
-          width: 80;
-          height: 28;
           text: "Skip";
-          styleClass: "ops-btn";
         }
 
-        Button {
+        OpsActionButton {
           id: btnConflictRename;
           x: 176;
           y: 0;
           width: 96;
-          height: 28;
           text: "Keep Both";
-          styleClass: "ops-btn";
         }
       }
 
       CheckBox {
         id: chkConflictApplyAll;
         anchors.left: parent.left;
-        anchors.leftMargin: 16;
+        anchors.leftMargin: Metrics.OPS_CARD_PAD_X;
         anchors.right: parent.right;
-        anchors.rightMargin: 16;
+        anchors.rightMargin: Metrics.OPS_CARD_PAD_X;
         y: 116;
         height: 22;
         text: "Apply to all remaining conflicts";
@@ -432,49 +239,7 @@ Container {
     }
   }
 
-  // ── Footer Area ──
-  Container {
+  OpsFooterBar {
     id: footerArea;
-    anchors.left: parent.left;
-    anchors.right: parent.right;
-    anchors.bottom: parent.bottom;
-    height: 48;
-    padding: 0;
-    drawFrame: false;
-    styleClass: "ops-footer";
-
-    Button {
-      id: btnDetailsToggle;
-      anchors.left: parent.left;
-      anchors.leftMargin: 16;
-      y: 10;
-      width: 134;
-      height: 28;
-      text: "More details ⌄";
-      styleClass: "ops-btn";
-    }
-
-    Button {
-      id: btnCloseAll;
-      anchors.right: parent.right;
-      anchors.rightMargin: 16;
-      y: 10;
-      width: 76;
-      height: 28;
-      text: "Close";
-      styleClass: "ops-btn";
-    }
-
-    Label {
-      id: lblOverallSummary;
-      anchors.left: btnDetailsToggle.right;
-      anchors.leftMargin: 12;
-      anchors.right: btnCloseAll.left;
-      anchors.rightMargin: 12;
-      y: 16;
-      height: 18;
-      text: "All operations active";
-      styleClass: "ops-footer-text";
-    }
   }
 }

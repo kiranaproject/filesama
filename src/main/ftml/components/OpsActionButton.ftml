@@ -1,0 +1,8 @@
+import "./FileMetrics.mjs" as Metrics
+
+Button {
+  y: 2;
+  width: 80;
+  height: Metrics.OPS_ACTION_BTN_HEIGHT;
+  styleClass: "ops-btn";
+}
