@@ -3,12 +3,10 @@
 
 unit FileSama.Thumbnail.Service.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   Floria.Image.Core,
   Floria.Toolkit,
   FileSama.Thumbnail.Service;
@@ -18,7 +16,7 @@ type
   private
     FService: TThumbnailService;
     FNotifiedPath: string;
-    FNotifiedCount: Integer;
+    FNotifiedCount: Int32;
     procedure HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
   protected
     procedure SetUp(); override;
@@ -88,7 +86,7 @@ end;
 
 procedure TThumbnailServiceTest.TestQueueCancellation();
 var
-  initialGen: Integer;
+  initialGen: Int32;
 begin
   initialGen := FService.GenerationId;
   FService.CancelPending();

@@ -3,12 +3,10 @@
 
 unit FileSama.Model;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, DateUtils, BaseUnix;
+  Classes, SysUtils, DateUtils, Generics.Collections, IO.Files;
 
 type
   TFileItem = class
@@ -32,24 +30,26 @@ type
   TDirectoryModel = class
   private
     FCurrentPath: string;
-    FItems: TFPList;
+    FItems: TList<TFileItem>;
     FShowHidden: Boolean;
-    FSortColumn: Integer;
+    FSortColumn: Int32;
     FSortAscending: Boolean;
 
-    function  GetCount(): Integer;
-    function  GetItem(AIndex: Integer): TFileItem;
-    procedure QuickSort(L, R: Integer);
-    function  CompareItems(A, B: TFileItem): Integer;
-    function  FormatPermissions(AMode: mode_t): string;
+    function  GetCount(): Int32;
+    function  GetItem(AIndex: Int32): TFileItem;
+    procedure QuickSort(L, R: Int32);
+    function  CompareItems(A, B: TFileItem): Int32;
+    function  FormatPermissions(AMode: Int32): string;
+    function  FormatModTime(AMillis: Int64; out ADateTime: TDateTime): string;
+    function  BuildFileItem(const AEntry: TDirEntry; const ADirPath, ADisplayName: string): TFileItem;
   public
     constructor Create();
     destructor Destroy(); override;
 
     procedure Clear();
     procedure ScanDirectory(const APath: string);
-    procedure SearchRecursive(const ARootPath, AQuery: string; AMaxDepth: Integer = 5);
-    procedure Sort(AColumn: Integer; AAscending: Boolean);
+    procedure SearchRecursive(const ARootPath, AQuery: string; AMaxDepth: Int32 = 5);
+    procedure Sort(AColumn: Int32; AAscending: Boolean);
 
     function FormatFileSize(Bytes: Int64): string;
     function DetectMimeType(const AFileName: string; AIsDir: Boolean): string;
@@ -57,10 +57,10 @@ type
     function GetIconName(const AFileName: string; AIsDir: Boolean): string;
 
     property CurrentPath: string read FCurrentPath write FCurrentPath;
-    property Count: Integer read GetCount;
-    property Items[AIndex: Integer]: TFileItem read GetItem; default;
+    property Count: Int32 read GetCount;
+    property Items[AIndex: Int32]: TFileItem read GetItem; default;
     property ShowHidden: Boolean read FShowHidden write FShowHidden;
-    property SortColumn: Integer read FSortColumn write FSortColumn;
+    property SortColumn: Int32 read FSortColumn write FSortColumn;
     property SortAscending: Boolean read FSortAscending write FSortAscending;
   end;
 
@@ -75,7 +75,7 @@ implementation
 constructor TDirectoryModel.Create();
 begin
   inherited Create();
-  FItems := TFPList.Create();
+  FItems := TList<TFileItem>.Create();
   FCurrentPath := '';
   FShowHidden := False;
   FSortColumn := 0;
@@ -90,23 +90,19 @@ begin
 end;
 
 procedure TDirectoryModel.Clear();
-var
-  i: Integer;
 begin
-  for i := 0 to FItems.Count - 1 do
-    TFileItem(FItems[i]).Free();
   FItems.Clear();
 end;
 
-function TDirectoryModel.GetCount(): Integer;
+function TDirectoryModel.GetCount(): Int32;
 begin
   Result := FItems.Count;
 end;
 
-function TDirectoryModel.GetItem(AIndex: Integer): TFileItem;
+function TDirectoryModel.GetItem(AIndex: Int32): TFileItem;
 begin
   if (AIndex >= 0) and (AIndex < FItems.Count) then
-    Result := TFileItem(FItems[AIndex])
+    Result := FItems[AIndex]
   else
     Result := nil;
 end;
@@ -129,24 +125,28 @@ begin
     Result := Format('%.2f GB', [Bytes / GB]);
 end;
 
-function TDirectoryModel.FormatPermissions(AMode: mode_t): string;
-var
-  res: string;
+function TDirectoryModel.FormatPermissions(AMode: Int32): string;
+  function PermChar(AMask: Int32; const ACh: string): string;
+  begin
+    if (AMode and AMask) <> 0 then
+      Result := ACh
+    else
+      Result := '-';
+  end;
 begin
-  res := '---------';
-  // User
-  if (AMode and S_IRUSR) <> 0 then res[1] := 'r';
-  if (AMode and S_IWUSR) <> 0 then res[2] := 'w';
-  if (AMode and S_IXUSR) <> 0 then res[3] := 'x';
-  // Group
-  if (AMode and S_IRGRP) <> 0 then res[4] := 'r';
-  if (AMode and S_IWGRP) <> 0 then res[5] := 'w';
-  if (AMode and S_IXGRP) <> 0 then res[6] := 'x';
-  // Other
-  if (AMode and S_IROTH) <> 0 then res[7] := 'r';
-  if (AMode and S_IWOTH) <> 0 then res[8] := 'w';
-  if (AMode and S_IXOTH) <> 0 then res[9] := 'x';
-  Result := res;
+  Result :=
+    PermChar($0100, 'r') + PermChar($0080, 'w') + PermChar($0040, 'x') +
+    PermChar($0020, 'r') + PermChar($0010, 'w') + PermChar($0008, 'x') +
+    PermChar($0004, 'r') + PermChar($0002, 'w') + PermChar($0001, 'x');
+end;
+
+function TDirectoryModel.FormatModTime(AMillis: Int64; out ADateTime: TDateTime): string;
+begin
+  ADateTime := MakeInstantUnixMillis(AMillis).ToLocalDateTime(SystemOffset());
+  Result := Format('%.4d-%.2d-%.2d %.2d:%.2d', [
+    ADateTime.Date.Year, ADateTime.Date.Month, ADateTime.Date.Day,
+    ADateTime.Time.Hour, ADateTime.Time.Minute
+  ]);
 end;
 
 function GetFileItemIconName(const AFileName: string; AIsDir: Boolean): string;
@@ -156,8 +156,8 @@ begin
   if AIsDir then Exit('folder');
 
   ext := LowerCase(ExtractFileExt(AFileName));
-  if (ext <> '') and (ext[1] = '.') then
-    Delete(ext, 1, 1);
+  if (ext <> '') and (ext[0] = Ord('.')) then
+    Delete(ext, 0, 1);
 
   // 1. Image
   if (ext = 'png') or (ext = 'jpg') or (ext = 'jpeg') or (ext = 'bmp') or
@@ -415,12 +415,39 @@ begin
     Result := 'File';
 end;
 
+function TDirectoryModel.BuildFileItem(const AEntry: TDirEntry; const ADirPath, ADisplayName: string): TFileItem;
+var
+  full: string;
+  dt: TDateTime;
+begin
+  full := IncludeTrailingPathDelimiter(ADirPath) + AEntry.Name;
+  Result := TFileItem.Create();
+  Result.Name := ADisplayName;
+  Result.FullPath := full;
+  Result.IsDirectory := (AEntry.Kind = fkDirectory);
+  Result.IsSymlink := (AEntry.Kind = fkSymlink);
+  Result.IsHidden := (Length(AEntry.Name) > 0) and (AEntry.Name[0] = Ord('.'));
+  Result.Size := AEntry.Size;
+  Result.Permissions := FormatPermissions(AEntry.Permissions);
+  Result.MTime := AEntry.ModifiedMillis div 1000;
+  Result.ModTimeFormatted := FormatModTime(AEntry.ModifiedMillis, dt);
+  Result.ModTime := dt;
+  Result.MimeType := DetectMimeType(AEntry.Name, Result.IsDirectory);
+  Result.TypeDescription := GetTypeDescription(AEntry.Name, Result.IsDirectory);
+  Result.IconName := GetFileItemIconName(AEntry.Name, Result.IsDirectory);
+
+  if Result.IsDirectory then
+    Result.SizeFormatted := '--'
+  else
+    Result.SizeFormatted := FormatFileSize(Result.Size);
+end;
+
 procedure TDirectoryModel.ScanDirectory(const APath: string);
 var
-  resolved, pattern, full: string;
-  sr: TSearchRec;
-  st: stat;
-  item: TFileItem;
+  resolved: string;
+  entries: TList<TDirEntry>;
+  i: Int32;
+  entry: TDirEntry;
 begin
   Clear();
 
@@ -429,142 +456,72 @@ begin
 
   FCurrentPath := resolved;
 
-  pattern := resolved;
-  if (Length(pattern) > 0) and (pattern[Length(pattern)] <> '/') then
-    pattern := pattern + '/';
-  pattern := pattern + '*';
+  try
+    entries := ListDirectory(resolved);
+  except
+    entries := nil;
+  end;
+  if entries = nil then Exit;
 
-  if FindFirst(pattern, faAnyFile or faHidden, sr) = 0 then
-  begin
-    try
-      repeat
-        if (sr.Name <> '.') and (sr.Name <> '..') then
-        begin
-          if FShowHidden or (Length(sr.Name) = 0) or (sr.Name[1] <> '.') then
-          begin
-            full := resolved;
-            if (Length(full) > 0) and (full[Length(full)] <> '/') then
-              full := full + '/';
-            full := full + sr.Name;
-
-            item := TFileItem.Create();
-            item.Name := sr.Name;
-            item.FullPath := full;
-            item.IsDirectory := (sr.Attr and faDirectory) <> 0;
-            item.IsHidden := (Length(sr.Name) > 0) and (sr.Name[1] = '.');
-            item.Size := sr.Size;
-
-            if fpLstat(PChar(full), st) = 0 then
-            begin
-              item.IsDirectory := fpS_ISDIR(st.st_mode);
-              item.IsSymlink := fpS_ISLNK(st.st_mode);
-              item.Size := st.st_size;
-              item.Permissions := FormatPermissions(st.st_mode);
-              item.ModTime := UnixToDateTime(st.st_mtime);
-              item.MTime := st.st_mtime;
-            end
-            else
-            begin
-              item.IsSymlink := (sr.Attr and faSymLink) <> 0;
-              item.Permissions := 'rw-r--r--';
-              item.ModTime := FileDateToDateTime(sr.Time);
-              item.MTime := sr.Time;
-            end;
-
-            item.ModTimeFormatted := FormatDateTime('yyyy-mm-dd hh:nn', item.ModTime);
-            item.MimeType := DetectMimeType(sr.Name, item.IsDirectory);
-            item.TypeDescription := GetTypeDescription(sr.Name, item.IsDirectory);
-            item.IconName := GetFileItemIconName(sr.Name, item.IsDirectory);
-
-            if item.IsDirectory then
-              item.SizeFormatted := '--'
-            else
-              item.SizeFormatted := FormatFileSize(item.Size);
-
-            FItems.Add(item);
-          end;
-        end;
-      until FindNext(sr) <> 0;
-    finally
-      FindClose(sr);
+  try
+    for i := 0 to entries.Count - 1 do
+    begin
+      entry := entries[i];
+      if not FShowHidden and (Length(entry.Name) > 0) and (entry.Name[0] = Ord('.')) then
+        Continue;
+      FItems.Add(BuildFileItem(entry, resolved, entry.Name));
     end;
+  finally
+    entries.Free();
   end;
 
   Sort(FSortColumn, FSortAscending);
 end;
 
-procedure TDirectoryModel.SearchRecursive(const ARootPath, AQuery: string; AMaxDepth: Integer);
+procedure TDirectoryModel.SearchRecursive(const ARootPath, AQuery: string; AMaxDepth: Int32);
 var
   resolved, queryLower: string;
 
-  procedure Recurse(const ADir: string; CurrentDepth: Integer);
+  procedure Recurse(const ADir: string; CurrentDepth: Int32);
   var
-    sr: TSearchRec;
-    st: stat;
+    entries: TList<TDirEntry>;
+    entry: TDirEntry;
+    i: Int32;
     full, relName: string;
-    item: TFileItem;
     matches: Boolean;
   begin
     if CurrentDepth > AMaxDepth then Exit;
-    if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or faHidden, sr) = 0 then
-    begin
-      try
-        repeat
-          if (sr.Name = '.') or (sr.Name = '..') then Continue;
-          if not FShowHidden and (Length(sr.Name) > 0) and (sr.Name[1] = '.') then Continue;
 
-          full := IncludeTrailingPathDelimiter(ADir) + sr.Name;
-          matches := (queryLower = '') or (Pos(queryLower, LowerCase(sr.Name)) > 0);
+    try
+      entries := ListDirectory(ADir);
+    except
+      entries := nil;
+    end;
+    if entries = nil then Exit;
 
-          if matches then
-          begin
-            item := TFileItem.Create();
-            relName := Copy(full, Length(resolved) + 1, MaxInt);
-            if (Length(relName) > 0) and (relName[1] = '/') then
-              relName := Copy(relName, 2, MaxInt);
-            item.Name := relName;
-            item.FullPath := full;
-            item.IsDirectory := (sr.Attr and faDirectory) <> 0;
-            item.IsHidden := (Length(sr.Name) > 0) and (sr.Name[1] = '.');
-            item.Size := sr.Size;
+    try
+      for i := 0 to entries.Count - 1 do
+      begin
+        entry := entries[i];
+        if not FShowHidden and (Length(entry.Name) > 0) and (entry.Name[0] = Ord('.')) then
+          Continue;
 
-            if fpLstat(PChar(full), st) = 0 then
-            begin
-              item.IsDirectory := fpS_ISDIR(st.st_mode);
-              item.IsSymlink := fpS_ISLNK(st.st_mode);
-              item.Size := st.st_size;
-              item.Permissions := FormatPermissions(st.st_mode);
-              item.ModTime := UnixToDateTime(st.st_mtime);
-              item.MTime := st.st_mtime;
-            end
-            else
-            begin
-              item.IsSymlink := (sr.Attr and faSymLink) <> 0;
-              item.Permissions := 'rw-r--r--';
-              item.ModTime := FileDateToDateTime(sr.Time);
-              item.MTime := sr.Time;
-            end;
+        full := IncludeTrailingPathDelimiter(ADir) + entry.Name;
+        matches := (queryLower = '') or (Pos(queryLower, LowerCase(entry.Name)) >= 0);
 
-            item.ModTimeFormatted := FormatDateTime('yyyy-mm-dd hh:nn', item.ModTime);
-            item.MimeType := DetectMimeType(sr.Name, item.IsDirectory);
-            item.TypeDescription := GetTypeDescription(sr.Name, item.IsDirectory);
-            item.IconName := GetFileItemIconName(sr.Name, item.IsDirectory);
+        if matches then
+        begin
+          relName := Copy(full, Length(resolved), Length(full) - Length(resolved));
+          if (Length(relName) > 0) and (relName[0] = Ord('/')) then
+            relName := Copy(relName, 1, Length(relName) - 1);
+          FItems.Add(BuildFileItem(entry, ADir, relName));
+        end;
 
-            if item.IsDirectory then
-              item.SizeFormatted := '--'
-            else
-              item.SizeFormatted := FormatFileSize(item.Size);
-
-            FItems.Add(item);
-          end;
-
-          if ((sr.Attr and faDirectory) <> 0) and ((sr.Attr and faSymLink) = 0) then
-            Recurse(full, CurrentDepth + 1);
-
-        until FindNext(sr) <> 0;
-      finally
-        FindClose(sr);
+        if entry.Kind = fkDirectory then
+          Recurse(full, CurrentDepth + 1);
       end;
+    finally
+      entries.Free();
     end;
   end;
 
@@ -580,9 +537,9 @@ begin
   Sort(FSortColumn, FSortAscending);
 end;
 
-function TDirectoryModel.CompareItems(A, B: TFileItem): Integer;
+function TDirectoryModel.CompareItems(A, B: TFileItem): Int32;
 var
-  res: Integer;
+  res: Int32;
 begin
   // Folders always precede regular files
   if A.IsDirectory and not B.IsDirectory then
@@ -599,8 +556,8 @@ begin
       end;
     2: // ModTime
       begin
-        if A.ModTime < B.ModTime then res := -1
-        else if A.ModTime > B.ModTime then res := 1
+        if A.MTime < B.MTime then res := -1
+        else if A.MTime > B.MTime then res := 1
         else res := CompareText(A.Name, B.Name);
       end;
     3: // Type
@@ -619,26 +576,26 @@ begin
   Result := res;
 end;
 
-procedure TDirectoryModel.QuickSort(L, R: Integer);
+procedure TDirectoryModel.QuickSort(L, R: Int32);
 var
-  i, j: Integer;
+  i, j: Int32;
   pivot, temp: TFileItem;
 begin
   if L >= R then Exit;
 
   i := L;
   j := R;
-  pivot := TFileItem(FItems[(L + R) div 2]);
+  pivot := FItems[(L + R) div 2];
 
   repeat
-    while CompareItems(TFileItem(FItems[i]), pivot) < 0 do
+    while CompareItems(FItems[i], pivot) < 0 do
       Inc(i);
-    while CompareItems(TFileItem(FItems[j]), pivot) > 0 do
+    while CompareItems(FItems[j], pivot) > 0 do
       Dec(j);
 
     if i <= j then
     begin
-      temp := TFileItem(FItems[i]);
+      temp := FItems[i];
       FItems[i] := FItems[j];
       FItems[j] := temp;
       Inc(i);
@@ -650,7 +607,7 @@ begin
   if i < R then QuickSort(i, R);
 end;
 
-procedure TDirectoryModel.Sort(AColumn: Integer; AAscending: Boolean);
+procedure TDirectoryModel.Sort(AColumn: Int32; AAscending: Boolean);
 begin
   FSortColumn := AColumn;
   FSortAscending := AAscending;

@@ -3,12 +3,10 @@
 
 unit FileSama.Model.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   FileSama.Model, FileSama.Ops;
 
 type
@@ -37,32 +35,15 @@ procedure TDirectoryModelTest.SetUp();
 begin
   FModel := TDirectoryModel.Create();
   FTestDir := '/tmp/filesama_test_' + IntToStr(GetProcessID());
-  CreateDir(FTestDir);
-  CreateDir(FTestDir + '/alpha_dir');
-  CreateDir(FTestDir + '/beta_dir');
-  CreateDir(FTestDir + '/.hidden_dir');
+  ForceDirectories(FTestDir);
+  ForceDirectories(FTestDir + '/alpha_dir');
+  ForceDirectories(FTestDir + '/beta_dir');
+  ForceDirectories(FTestDir + '/.hidden_dir');
 
   // Create test files
-  with TFileStream.Create(FTestDir + '/file_a.txt', fmCreate) do
-  try
-    WriteBuffer('hello', 5);
-  finally
-    Free();
-  end;
-
-  with TFileStream.Create(FTestDir + '/file_b.pas', fmCreate) do
-  try
-    WriteBuffer('unit Test;', 10);
-  finally
-    Free();
-  end;
-
-  with TFileStream.Create(FTestDir + '/.hidden_file.md', fmCreate) do
-  try
-    WriteBuffer('# doc', 5);
-  finally
-    Free();
-  end;
+  WriteFile(FTestDir + '/file_a.txt', 'hello');
+  WriteFile(FTestDir + '/file_b.pas', 'unit Test;');
+  WriteFile(FTestDir + '/.hidden_file.md', '# doc');
 end;
 
 procedure TDirectoryModelTest.TearDown();
@@ -171,12 +152,7 @@ end;
 
 procedure TDirectoryModelTest.TestSearchRecursive();
 begin
-  with TFileStream.Create(FTestDir + '/alpha_dir/nested.txt', fmCreate) do
-  try
-    WriteBuffer('test', 4);
-  finally
-    Free();
-  end;
+  WriteFile(FTestDir + '/alpha_dir/nested.txt', 'test');
   try
     FModel.SearchRecursive(FTestDir, 'txt');
     AssertEquals('Should find 2 txt files', 2, FModel.Count);

@@ -3,12 +3,10 @@
 
 unit FileSama.Watch.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, Math, blaise.testing,
   FileSama.Watch, FileSama.Ops;
 
 type
@@ -27,16 +25,8 @@ type
 implementation
 
 procedure TDirectoryWatcherTest.CreateDummyFile(const APath, AContent: string);
-var
-  fs: TFileStream;
 begin
-  fs := TFileStream.Create(APath, fmCreate);
-  try
-    if Length(AContent) > 0 then
-      fs.WriteBuffer(AContent[1], Length(AContent));
-  finally
-    fs.Free();
-  end;
+  WriteFile(APath, AContent);
 end;
 
 procedure TDirectoryWatcherTest.SetUp();
@@ -90,7 +80,7 @@ var
   w: TDirectoryWatcher;
   dirA: string;
   res: TWatchPathArray;
-  i: Integer;
+  i: Int32;
 begin
   dirA := FTestDir + '/dir_a';
   w := TDirectoryWatcher.Create();

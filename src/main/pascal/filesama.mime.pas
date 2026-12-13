@@ -3,12 +3,10 @@
 
 unit FileSama.Mime;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, Process, BaseUnix, Unix;
+  Classes, SysUtils, StrUtils, Generics.Collections, IO.Files, Floria.DynLib;
 
 type
   TXdgDesktopApp = record
@@ -32,15 +30,17 @@ function LaunchAppWithFile(const AExec, AFilePath: string): Boolean;
 
 implementation
 
+function c_system(ACmd: PChar): cint; external 'c' name 'system';
+
 function GetDefaultAppForMime(const AMimeType: string): string;
 var
   outStr: string;
   cfgPath: string;
   lines: TStringList;
-  i: Integer;
+  i: Int32;
   inSection: Boolean;
   line, key, val: string;
-  eqPos, semiPos: Integer;
+  eqPos, semiPos: Int32;
 begin
   Result := '';
   if AMimeType = '' then Exit;
@@ -64,7 +64,7 @@ begin
       for i := 0 to lines.Count - 1 do
       begin
         line := Trim(lines[i]);
-        if (line <> '') and (line[1] = '[') then
+        if (line <> '') and (line[0] = Ord('[')) then
         begin
           inSection := SameText(line, '[Default Applications]') or SameText(line, '[Added Associations]');
           Continue;
@@ -73,15 +73,15 @@ begin
         if inSection then
         begin
           eqPos := Pos('=', line);
-          if eqPos > 0 then
+          if eqPos >= 0 then
           begin
-            key := Trim(Copy(line, 1, eqPos - 1));
+            key := Trim(Copy(line, 0, eqPos));
             if SameText(key, AMimeType) then
             begin
-              val := Trim(Copy(line, eqPos + 1, MaxInt));
+              val := Trim(Copy(line, eqPos + 1, Length(line) - eqPos - 1));
               semiPos := Pos(';', val);
-              if semiPos > 0 then
-                Result := Trim(Copy(val, 1, semiPos - 1))
+              if semiPos >= 0 then
+                Result := Trim(Copy(val, 0, semiPos))
               else
                 Result := val;
               Exit;
@@ -99,10 +99,10 @@ function SetDefaultAppForMime(const AMimeType, ADesktopId: string): Boolean;
 var
   cfgDir, cfgPath: string;
   lines: TStringList;
-  i, insertIdx, defSecIdx: Integer;
+  i, insertIdx, defSecIdx: Int32;
   inDefSection: Boolean;
   line, key: string;
-  eqPos: Integer;
+  eqPos: Int32;
   found: Boolean;
 begin
   Result := False;
@@ -136,7 +136,7 @@ begin
         insertIdx := i + 1;
         Continue;
       end
-      else if (line <> '') and (line[1] = '[') then
+      else if (line <> '') and (line[0] = Ord('[')) then
       begin
         inDefSection := False;
         Continue;
@@ -145,9 +145,9 @@ begin
       if inDefSection then
       begin
         eqPos := Pos('=', line);
-        if eqPos > 0 then
+        if eqPos >= 0 then
         begin
-          key := Trim(Copy(line, 1, eqPos - 1));
+          key := Trim(Copy(line, 0, eqPos));
           if SameText(key, AMimeType) then
           begin
             lines[i] := Format('%s=%s;', [AMimeType, ADesktopId]);
@@ -180,7 +180,7 @@ end;
 function ParseDesktopFile(const AFilePath: string; out App: TXdgDesktopApp): Boolean;
 var
   lines: TStringList;
-  i, eqPos: Integer;
+  i, eqPos: Int32;
   inEntry: Boolean;
   line, key, val: string;
 begin
@@ -205,9 +205,9 @@ begin
     begin
       line := Trim(lines[i]);
       if line = '' then Continue;
-      if (line[1] = '#') then Continue;
+      if line[0] = Ord('#') then Continue;
 
-      if (line[1] = '[') then
+      if line[0] = Ord('[') then
       begin
         inEntry := (line = '[Desktop Entry]');
         Continue;
@@ -216,10 +216,10 @@ begin
       if not inEntry then Continue;
 
       eqPos := Pos('=', line);
-      if eqPos <= 0 then Continue;
+      if eqPos < 0 then Continue;
 
-      key := Trim(Copy(line, 1, eqPos - 1));
-      val := Trim(Copy(line, eqPos + 1, MaxInt));
+      key := Trim(Copy(line, 0, eqPos));
+      val := Trim(Copy(line, eqPos + 1, Length(line) - eqPos - 1));
 
       if (key = 'NoDisplay') and SameText(val, 'true') then
         Exit(False);
@@ -255,17 +255,18 @@ var
   dirs: array[0..2] of string;
   seenIds: TStringList;
   defaultId: string;
-  d, i: Integer;
-  sr: TSearchRec;
+  d, i: Int32;
+  entries: TList<TDirEntry>;
+  entry: TDirEntry;
   fullPath: string;
   app: TXdgDesktopApp;
-  count: Integer;
+  count: Int32;
   mimePattern: string;
   targetMime: string;
 
   procedure SortApps();
   var
-    j, k: Integer;
+    j, k: Int32;
     tmp: TXdgDesktopApp;
   begin
     for j := 0 to count - 2 do
@@ -299,34 +300,37 @@ begin
     for d := Low(dirs) to High(dirs) do
     begin
       if not DirectoryExists(dirs[d]) then Continue;
-      if FindFirst(IncludeTrailingPathDelimiter(dirs[d]) + '*.desktop', faAnyFile, sr) = 0 then
-      begin
-        try
-          repeat
-            if (sr.Name <> '.') and (sr.Name <> '..') then
-            begin
-              if seenIds.IndexOf(sr.Name) >= 0 then
-                Continue;
+      try
+        entries := ListDirectory(dirs[d]);
+      except
+        entries := nil;
+      end;
+      if entries = nil then Continue;
 
-              fullPath := IncludeTrailingPathDelimiter(dirs[d]) + sr.Name;
-              if ParseDesktopFile(fullPath, app) then
-              begin
-                seenIds.Add(app.DesktopId);
-                // Check if this app supports target MIME
-                if (Pos(mimePattern, LowerCase(app.MimeTypes) + ';') > 0) or
-                   (SameText(app.DesktopId, defaultId)) then
-                begin
-                  app.IsDefault := SameText(app.DesktopId, defaultId);
-                  SetLength(Result, count + 1);
-                  Result[count] := app;
-                  Inc(count);
-                end;
-              end;
+      try
+        for i := 0 to entries.Count - 1 do
+        begin
+          entry := entries[i];
+          if not MatchGlob(entry.Name, '*.desktop') then Continue;
+          if seenIds.IndexOf(entry.Name) >= 0 then Continue;
+
+          fullPath := IncludeTrailingPathDelimiter(dirs[d]) + entry.Name;
+          if ParseDesktopFile(fullPath, app) then
+          begin
+            seenIds.Add(app.DesktopId);
+            // Check if this app supports target MIME
+            if (Pos(mimePattern, LowerCase(app.MimeTypes) + ';') >= 0) or
+               (SameText(app.DesktopId, defaultId)) then
+            begin
+              app.IsDefault := SameText(app.DesktopId, defaultId);
+              SetLength(Result, count + 1);
+              Result[count] := app;
+              Inc(count);
             end;
-          until FindNext(sr) <> 0;
-        finally
-          FindClose(sr);
+          end;
         end;
+      finally
+        entries.Free();
       end;
     end;
 
@@ -340,30 +344,35 @@ end;
 function FormatLaunchCommand(const AExec, AFilePath: string): string;
 var
   cmd: string;
-  i: Integer;
+  i: Int32;
   quotedFile: string;
   hasToken: Boolean;
-const
-  Tokens: array[0..5] of string = ('%f', '%F', '%u', '%U', '%d', '%D');
+  tokens: array[0..5] of string;
 begin
   hasToken := False;
   quotedFile := '"' + AFilePath + '"';
   cmd := AExec;
+  tokens[0] := '%f';
+  tokens[1] := '%F';
+  tokens[2] := '%u';
+  tokens[3] := '%U';
+  tokens[4] := '%d';
+  tokens[5] := '%D';
 
   // Strip optional single-letter field codes like %i, %c, %k
-  for i := 0 to High(Tokens) do
+  for i := 0 to High(tokens) do
   begin
-    if Pos(Tokens[i], cmd) > 0 then
+    if Pos(tokens[i], cmd) >= 0 then
     begin
-      cmd := StringReplace(cmd, Tokens[i], quotedFile, [rfReplaceAll]);
+      cmd := ReplaceAll(cmd, tokens[i], quotedFile);
       hasToken := True;
     end;
   end;
 
   // Clean trailing field codes like %i, %c, %k
-  cmd := StringReplace(cmd, '%i', '', [rfReplaceAll]);
-  cmd := StringReplace(cmd, '%c', '', [rfReplaceAll]);
-  cmd := StringReplace(cmd, '%k', '', [rfReplaceAll]);
+  cmd := ReplaceAll(cmd, '%i', '');
+  cmd := ReplaceAll(cmd, '%c', '');
+  cmd := ReplaceAll(cmd, '%k', '');
   cmd := Trim(cmd);
 
   if not hasToken then
@@ -377,7 +386,7 @@ var
   cmd: string;
 begin
   cmd := FormatLaunchCommand(AExec, AFilePath) + ' >/dev/null 2>&1 &';
-  fpSystem(PChar(cmd));
+  c_system(PChar(cmd));
   Result := True;
 end;
 

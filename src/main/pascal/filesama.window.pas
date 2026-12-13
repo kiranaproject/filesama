@@ -3,14 +3,12 @@
 
 unit FileSama.Window;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, Math, IniFiles, Types,
-  Floria.Toolkit, floriajs, Floria.Toolkit.FTML,
-  FileSama.Model, FileSama.Ops, FileSama.Ops.Ipc, FileSama.Properties,
+  Classes, SysUtils, Math, StrUtils, Generics.Collections,
+  Floria.Toolkit, Floria.Toolkit.Types, floriajs, Floria.Toolkit.FTML,
+  FileSama.Res, FileSama.Model, FileSama.Ops, FileSama.Ops.Ipc, FileSama.Properties,
   FileSama.Thumbnail.Service, FileSama.Thumbnail.Generator, FileSama.Styles,
   FileSama.Watch;
 
@@ -34,15 +32,15 @@ type
   public
     CurrentPath     : string;
     History         : TStringList;
-    HistoryIndex    : Integer;
-    SortColumn      : Integer;
+    HistoryIndex    : Int32;
+    SortColumn      : Int32;
     SortAscending   : Boolean;
     FilterQuery     : string;
     SearchRecursive : Boolean;
-    ListScrollX     : Double;
-    ListScrollY     : Double;
-    GridScrollX     : Double;
-    GridScrollY     : Double;
+    ListScrollX     : Float64;
+    ListScrollY     : Float64;
+    GridScrollX     : Float64;
+    GridScrollY     : Float64;
     SelectedPaths   : array of string;
     NeedsRefresh    : Boolean;
     constructor Create(const APath: string);
@@ -51,67 +49,71 @@ type
 
   TFileSamaWindow = class(TFtFTMLForm)
   private
-    FModel         : TDirectoryModel;
-    FHistory       : TStringList;
-    FHistoryIndex  : Integer;
-    FFilterQuery   : string;
-    FNavigating    : Boolean;
-    FViewMode      : TFileSamaViewMode;
-    FFilteredIndices: array of Integer;
-    FOpsClient     : TFileOpsIpcClient;
+    FInitialPathArg : string;
+    FModel          : TDirectoryModel;
+    FHistory        : TStringList;
+    FHistoryIndex   : Int32;
+    FFilterQuery    : string;
+    FNavigating     : Boolean;
+    FViewMode       : TFileSamaViewMode;
+    FFilteredIndices: array of Int32;
+    FOpsClient      : TFileOpsIpcClient;
 
     // Controls resolved from FTML
-    FPathBar       : TFtPathBar;
-    FFileTable     : TFtTable;
-    FFileGrid      : TFtIconView;
-    FPlacesTree    : TFtTreeView;
-    FSearchEntry   : TFtTextInput;
-    FStatusText    : TFtLabel;
-    FStatusRight   : TFtLabel;
-    FBtnBack       : TFtButton;
-    FBtnForward    : TFtButton;
-    FBtnUp         : TFtButton;
-    FBtnHome       : TFtButton;
-    FBtnNewFolder  : TFtButton;
-    FBtnViewMode   : TFtButton;
-    FFileContextMenu   : TFtContextMenu;
+    FPathBar        : TFtPathBar;
+    FFileTable      : TFtTable;
+    FFileGrid       : TFtIconView;
+    FPlacesTree     : TFtTreeView;
+    FSearchEntry    : TFtTextInput;
+    FStatusText     : TFtLabel;
+    FStatusRight    : TFtLabel;
+    FBtnBack        : TFtButton;
+    FBtnForward     : TFtButton;
+    FBtnUp          : TFtButton;
+    FBtnHome        : TFtButton;
+    FBtnNewFolder   : TFtButton;
+    FBtnViewMode    : TFtButton;
+    FFileContextMenu: TFtContextMenu;
 
     { Dynamic icon bitmap cache }
-    FIconCache          : TStringList;
+    FIconCache          : TDictionary<string, TFtBitmap>;
     FPlaceIcons         : array[TFileSamaPlaceIconKind] of TFtBitmap;
     FPlaceIconsDark     : array[TFileSamaPlaceIconKind] of TFtBitmap;
     FPlaceIconsSelected : array[TFileSamaPlaceIconKind] of TFtBitmap;
-    FSearchRecursive : Boolean;
-    FConfigPath      : string;
-    FPersistedViewMode: TFileSamaViewMode;
+    FPlacePaths         : TList<string>;
+    FSearchRecursive    : Boolean;
+    FConfigPath         : string;
+    FPersistedViewMode  : TFileSamaViewMode;
 
     // Multi-tab, contextual Trash banner, inotify watcher, and XDND state
-    FTabNotebook     : TFtNotebook;
-    FTabs            : TFPList;
-    FActiveTabIndex  : Integer;
-    FTabSwitching    : Boolean;
-    FLastTabStripShown: Boolean;
-    FLastTrashBannerShown: Boolean;
-    FTrashBanner     : TFtContainer;
-    FTrashBannerLabel: TFtLabel;
-    FBtnTrashRestore : TFtButton;
-    FBtnTrashEmpty   : TFtButton;
-    FPlacesContextMenu: TFtContextMenu;
-    FPlacesCtxTargetPath: string;
-    FPlacesCtxIsTrash: Boolean;
-    FDndAskMenu      : TFtContextMenu;
-    FPendingAskSources: array of string;
-    FPendingAskDestDir: string;
-    FWatcher         : TDirectoryWatcher;
-    FIsDragging      : Boolean;
-    FModalDepth      : Integer;
-    FHasDeferredRefresh: Boolean;
-    FCurrentDragSources: array of string;
-    FXdndCanAccept   : Boolean;
+    FTabNotebook          : TFtNotebook;
+    FTabs                 : TList<TFileTabState>;
+    FActiveTabIndex       : Int32;
+    FTabSwitching         : Boolean;
+    FLastTabStripShown    : Boolean;
+    FLastTrashBannerShown : Boolean;
+    FTrashBanner          : TFtContainer;
+    FTrashBannerLabel     : TFtLabel;
+    FBtnTrashRestore      : TFtButton;
+    FBtnTrashEmpty        : TFtButton;
+    FPlacesContextMenu    : TFtContextMenu;
+    FPlacesCtxTargetPath  : string;
+    FPlacesCtxIsTrash     : Boolean;
+    FDndAskMenu           : TFtContextMenu;
+    FPendingAskSources    : array of string;
+    FPendingAskDestDir    : string;
+    FWatcher              : TDirectoryWatcher;
+    FIsDragging           : Boolean;
+    FModalDepth           : Int32;
+    FHasDeferredRefresh   : Boolean;
+    FCurrentDragSources   : array of string;
+    FXdndCanAccept        : Boolean;
+    FCleanedUp            : Boolean;
 
+    procedure Cleanup();
     function  GetCurrentPath(): string;
-    function  GetTabCount(): Integer;
-    function  GetTabPath(AIndex: Integer): string;
+    function  GetTabCount(): Int32;
+    function  GetTabPath(AIndex: Int32): string;
     function  TabTitleForPath(const APath: string): string;
     function  ResolvePlaceNodePath(ANode: TFtTreeNode; out AIsTrash: Boolean; AAllowMount: Boolean): string;
     procedure UpdateContentBars();
@@ -121,18 +123,18 @@ type
     procedure ReloadActiveTabPreservingState();
     procedure PollDirectoryWatches();
     procedure ClearDropHighlights();
-    function  ResolveDropTarget(AX, AY: Integer; out ADestDir: string; out ADestIsTrash: Boolean; AHighlight: Boolean): Boolean;
+    function  ResolveDropTarget(AX, AY: Int32; out ADestDir: string; out ADestIsTrash: Boolean; AHighlight: Boolean): Boolean;
     function  ExecuteFileTransfer(const ASources: array of string; const ADestDir: string; AAction: TFtDropAction; ADestIsTrash: Boolean): Boolean;
-    procedure StartDragFromCurrentView(AX, AY: Integer);
-    procedure HandleTabChange(Sender: TObject; NewIndex, OldIndex: Integer);
-    procedure HandleTabClose(Sender: TObject; TabIndex: Integer; var CanClose: Boolean);
-    procedure HandleWindowMouseDown(Sender: TObject; AX, AY, AButton: Integer);
-    procedure HandleTableStartDrag(Sender: TObject; RowIndex, AX, AY: Integer);
-    procedure HandleIconViewStartDrag(Sender: TObject; ItemIndex, AX, AY: Integer);
-    function  HandleWindowDropEnter(Sender: TObject; AX, AY: Integer; const AMimeTypes: string; AActions: Integer): TFtDropAction;
-    function  HandleWindowDropOver(Sender: TObject; AX, AY: Integer; AState: Cardinal; APreferredAction: TFtDropAction): TFtDropAction;
+    procedure StartDragFromCurrentView(AX, AY: Int32);
+    procedure HandleTabChange(Sender: TObject; NewIndex, OldIndex: Int32);
+    procedure HandleTabClose(Sender: TObject; TabIndex: Int32; var CanClose: Boolean);
+    procedure HandleWindowMouseDown(Sender: TObject; AX, AY, AButton: Int32);
+    procedure HandleTableStartDrag(Sender: TObject; RowIndex, AX, AY: Int32);
+    procedure HandleIconViewStartDrag(Sender: TObject; ItemIndex, AX, AY: Int32);
+    function  HandleWindowDropEnter(Sender: TObject; AX, AY: Int32; const AMimeTypes: string; AActions: Int32): TFtDropAction;
+    function  HandleWindowDropOver(Sender: TObject; AX, AY: Int32; AState: UInt32; APreferredAction: TFtDropAction): TFtDropAction;
     procedure HandleWindowDropLeave(Sender: TObject);
-    function  HandleWindowDropData(Sender: TObject; AX, AY: Integer; AAction: TFtDropAction; AState: Cardinal; const AMimeType, AData: string): Boolean;
+    function  HandleWindowDropData(Sender: TObject; AX, AY: Int32; AAction: TFtDropAction; AState: UInt32; const AMimeType, AData: string): Boolean;
     procedure ActionTrashRestore(Sender: TObject);
     procedure ActionEmptyTrash(Sender: TObject);
     procedure ActionPlaceOpenNewTab(Sender: TObject);
@@ -144,7 +146,7 @@ type
     procedure MenuRestoreSelection(Sender: TObject);
     procedure InitIcons();
     procedure FreeIcons();
-    function  GetCachedIcon(const AIconName: string; ASize: Integer): TFtBitmap;
+    function  GetCachedIcon(const AIconName: string; ASize: Int32): TFtBitmap;
     procedure SetupPlacesTree();
     function  GetSelectedItem(out AItem: TFileItem): Boolean;
     function  PromptRename(const ACurrentName: string; out ANewName: string): Boolean;
@@ -185,24 +187,26 @@ type
     procedure MenuOpenSelection(Sender: TObject);
   public
     constructor Create(const AInitialPath: string = ''; const AConfigPath: string = ''); reintroduce;
+    procedure AfterConstruction(); override;
+    procedure Close(); override;
     destructor Destroy(); override;
 
     procedure ApplyCliViewMode(AMode: TFileSamaViewMode);
     procedure NavigateTo(const APath: string; AAddToHistory: Boolean = True);
-    function  OpenNewTab(const APath: string; AMakeActive: Boolean = True): Integer;
-    procedure CloseTab(AIndex: Integer);
-    procedure SwitchToTab(AIndex: Integer);
-    procedure SwitchTabRelative(ADelta: Integer);
+    function  OpenNewTab(const APath: string; AMakeActive: Boolean = True): Int32;
+    procedure CloseTab(AIndex: Int32);
+    procedure SwitchToTab(AIndex: Int32);
+    procedure SwitchTabRelative(ADelta: Int32);
     procedure FlushWatches();
     function  PerformDropPaths(const APaths: array of string; const ADestDir: string;
-                               AAction: TFtDropAction; AState: Cardinal; ADestIsTrash: Boolean): Boolean;
+                               AAction: TFtDropAction; AState: UInt32; ADestIsTrash: Boolean): Boolean;
 
     // Actions and Event Handlers
-    procedure HandleTableSelectRow(Sender: TObject; RowIndex: Integer);
-    procedure HandleTableRowDoubleClick(Sender: TObject; RowIndex: Integer);
-    procedure HandleGridSelect(Sender: TObject; ItemIndex: Integer);
-    procedure HandleGridActivate(Sender: TObject; ItemIndex: Integer);
-    procedure HandleWindowKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
+    procedure HandleTableSelectRow(Sender: TObject; RowIndex: Int32);
+    procedure HandleTableRowDoubleClick(Sender: TObject; RowIndex: Int32);
+    procedure HandleGridSelect(Sender: TObject; ItemIndex: Int32);
+    procedure HandleGridActivate(Sender: TObject; ItemIndex: Int32);
+    procedure HandleWindowKey(Sender: TObject; AKey: UInt32; AIsDown: Boolean);
     procedure ActionBack(Sender: TObject);
     procedure ActionForward(Sender: TObject);
     procedure ActionUp(Sender: TObject);
@@ -216,7 +220,7 @@ type
     procedure UpdateViewModeButton();
     procedure HandleSearchChange(Sender: TObject; const AText: string);
     procedure HandleTreeSelect(Sender: TObject; Node: TFtTreeNode);
-    procedure HandleColumnClick(Sender: TObject; ColumnIndex: Integer);
+    procedure HandleColumnClick(Sender: TObject; ColumnIndex: Int32);
     procedure UpdateTableSortIndicators();
     function  GetSelectedItems(out AItems: TFileItemArray): Boolean;
     procedure MenuSelectAll(Sender: TObject);
@@ -242,23 +246,39 @@ type
     property TabNotebook: TFtNotebook read FTabNotebook;
     property TrashBanner: TFtContainer read FTrashBanner;
     property Watcher: TDirectoryWatcher read FWatcher;
-    property TabCount: Integer read GetTabCount;
-    property ActiveTabIndex: Integer read FActiveTabIndex;
-    property TabPaths[AIndex: Integer]: string read GetTabPath;
+    property TabCount: Int32 read GetTabCount;
+    property ActiveTabIndex: Int32 read FActiveTabIndex;
+    property TabPaths[AIndex: Int32]: string read GetTabPath;
     property SearchEntry: TFtTextInput read FSearchEntry;
     property StatusText: TFtLabel read FStatusText;
     property StatusRight: TFtLabel read FStatusRight;
     property History: TStringList read FHistory;
-    property HistoryIndex: Integer read FHistoryIndex;
+    property HistoryIndex: Int32 read FHistoryIndex;
   end;
 
 implementation
 
-{$R filesama.res}
-
 const
-  DEFAULT_COL_WIDTHS: array[0..3] of Double = (320.0, 90.0, 140.0, 90.0);
-  MIN_COL_WIDTHS: array[0..3] of Double = (140.0, 70.0, 110.0, 80.0);
+  DEFAULT_COL_WIDTHS: array[0..3] of Float64 = (320.0, 90.0, 140.0, 90.0);
+  MIN_COL_WIDTHS: array[0..3] of Float64 = (140.0, 70.0, 110.0, 80.0);
+
+procedure CopyStringList(ASrc, ADst: TStringList);
+var
+  i: Int32;
+begin
+  if (ADst = nil) then Exit;
+  ADst.Clear();
+  if ASrc = nil then Exit;
+  for i := 0 to ASrc.Count - 1 do
+    ADst.Add(ASrc[i]);
+end;
+
+function CleanSlashes(const APath: string): string;
+begin
+  Result := APath;
+  while (Length(Result) > 1) and (Result[Length(Result) - 1] = Ord('/')) do
+    SetLength(Result, Length(Result) - 1);
+end;
 
 function GetDefaultConfigPath(): string;
 var
@@ -273,7 +293,7 @@ end;
 
 procedure TFileSamaWindow.HandleWindowOpsTimer(Sender: TObject);
 begin
-  CheckSynchronize(0);
+  GetSharedThumbnailService().PollDeliveries();
   PollOpsMessages();
   PollDirectoryWatches();
 end;
@@ -300,7 +320,11 @@ end;
 
 destructor TFileTabState.Destroy();
 begin
-  History.Free();
+  if History <> nil then
+  begin
+    History.Free();
+    History := nil;
+  end;
   SetLength(SelectedPaths, 0);
   inherited Destroy();
 end;
@@ -310,12 +334,11 @@ end;
 // -----------------------------------------------------------------------------
 
 constructor TFileSamaWindow.Create(const AInitialPath: string; const AConfigPath: string);
-var
-  startPath: string;
 begin
   ApplyFileSamaStyles();
   inherited Create(1040, 680, 'filesama', 'TFileSamaWindow');
 
+  FInitialPathArg := AInitialPath;
   FModel := TDirectoryModel.Create();
   FHistory := TStringList.Create();
   FHistoryIndex := -1;
@@ -323,7 +346,8 @@ begin
   FSearchRecursive := False;
   FNavigating := False;
   FPersistedViewMode := fsvmList;
-  FTabs := TFPList.Create();
+  FTabs := TList<TFileTabState>.Create();
+  FPlacePaths := TList<string>.Create();
   FActiveTabIndex := -1;
   FTabSwitching := False;
   FLastTabStripShown := False;
@@ -333,6 +357,7 @@ begin
   FModalDepth := 0;
   FHasDeferredRefresh := False;
   FXdndCanAccept := False;
+  FCleanedUp := False;
   SetLength(FCurrentDragSources, 0);
   SetLength(FPendingAskSources, 0);
   if AConfigPath <> '' then
@@ -342,6 +367,14 @@ begin
 
   FOpsClient := TFileOpsIpcClient.Create();
   FOpsClient.Connect();
+end;
+
+procedure TFileSamaWindow.AfterConstruction();
+var
+  startPath: string;
+begin
+  inherited AfterConstruction();
+
   FtApp().SetTimer(30, @HandleWindowOpsTimer);
 
   InitIcons();
@@ -350,141 +383,139 @@ begin
 
   GetSharedThumbnailService().RegisterListener(@HandleThumbnailReady);
 
-  if AInitialPath <> '' then
-    startPath := AInitialPath
+  if FInitialPathArg <> '' then
+    startPath := FInitialPathArg
   else
     startPath := GetHomeDir();
 
   OpenNewTab(startPath, True);
 end;
 
-destructor TFileSamaWindow.Destroy();
-
-  procedure FreeAllNodeData(ANode: TFtTreeNode);
-  var
-    j: Integer;
-    ch: TFtTreeNode;
-  begin
-    if ANode = nil then Exit;
-    if Assigned(ANode.Data) then
-    begin
-      FreeMem(ANode.Data);
-      ANode.Data := nil;
-    end;
-    for j := 0 to ANode.ChildCount - 1 do
-    begin
-      ch := ANode.Children[j];
-      FreeAllNodeData(ch);
-    end;
-  end;
-var
-  k: Integer;
+procedure TFileSamaWindow.Cleanup();
 begin
+  if FCleanedUp then Exit;
+  FCleanedUp := True;
   SaveSettings();
   FtApp().ClearTimer();
+  GetSharedThumbnailService().UnregisterListener(@HandleThumbnailReady);
   if FWatcher <> nil then
-    FreeAndNil(FWatcher);
-  if FTabs <> nil then
   begin
-    for k := 0 to FTabs.Count - 1 do
-      TFileTabState(FTabs[k]).Free();
-    FreeAndNil(FTabs);
+    FWatcher.Free();
+    FWatcher := nil;
   end;
   if FOpsClient <> nil then
-    FreeAndNil(FOpsClient);
+  begin
+    FOpsClient.Free();
+    FOpsClient := nil;
+  end;
+end;
 
-  GetSharedThumbnailService().UnregisterListener(@HandleThumbnailReady);
+procedure TFileSamaWindow.Close();
+begin
+  Cleanup();
+  inherited Close();
+end;
 
-  if (FPlacesTree <> nil) and (FPlacesTree.Root <> nil) then
-    FreeAllNodeData(FPlacesTree.Root);
+destructor TFileSamaWindow.Destroy();
+begin
+  Cleanup();
+  if FTabs <> nil then
+  begin
+    FTabs.Clear();
+    FTabs.Free();
+    FTabs := nil;
+  end;
+  if FPlacePaths <> nil then
+  begin
+    FPlacePaths.Clear();
+    FPlacePaths.Free();
+    FPlacePaths := nil;
+  end;
+  if FPlacesTree <> nil then
+    FPlacesTree.Clear();
   FreeIcons();
-  FHistory.Free();
-  FModel.Free();
+  if FHistory <> nil then
+  begin
+    FHistory.Free();
+    FHistory := nil;
+  end;
+  if FModel <> nil then
+  begin
+    FModel.Free();
+    FModel := nil;
+  end;
   inherited Destroy();
 end;
 
 procedure TFileSamaWindow.InitIcons();
-const
-  PLACE_ICON_NAMES: array[TFileSamaPlaceIconKind] of string = (
-    'outline-home',
-    'outline-desktop',
-    'outline-documents',
-    'outline-downloads',
-    'outline-pictures',
-    'outline-music',
-    'outline-drive',
-    'outline-trash',
-    'outline-videos',
-    'outline-bookmark'
-  );
 var
   k: TFileSamaPlaceIconKind;
+  names: array[TFileSamaPlaceIconKind] of string;
 begin
+  names[TFileSamaPlaceIconKind.pikHome] := 'outline-home';
+  names[TFileSamaPlaceIconKind.pikDesktop] := 'outline-desktop';
+  names[TFileSamaPlaceIconKind.pikDocuments] := 'outline-documents';
+  names[TFileSamaPlaceIconKind.pikDownloads] := 'outline-downloads';
+  names[TFileSamaPlaceIconKind.pikPictures] := 'outline-pictures';
+  names[TFileSamaPlaceIconKind.pikMusic] := 'outline-music';
+  names[TFileSamaPlaceIconKind.pikDrive] := 'outline-drive';
+  names[TFileSamaPlaceIconKind.pikTrash] := 'outline-trash';
+  names[TFileSamaPlaceIconKind.pikVideos] := 'outline-videos';
+  names[TFileSamaPlaceIconKind.pikBookmark] := 'outline-bookmark';
+
   if FIconCache = nil then
-  begin
-    FIconCache := TStringList.Create();
-    FIconCache.Sorted := True;
-    FIconCache.Duplicates := dupIgnore;
-  end;
+    FIconCache := TDictionary<string, TFtBitmap>.Create();
 
   for k := Low(TFileSamaPlaceIconKind) to High(TFileSamaPlaceIconKind) do
   begin
-    FPlaceIcons[k] := FtApp().GetIconBitmap(PLACE_ICON_NAMES[k], 16, 16, False);
-    FPlaceIconsDark[k] := FtApp().GetIconBitmap(PLACE_ICON_NAMES[k], 16, 16, True);
-    FPlaceIconsSelected[k] := FtApp().GetIconBitmap(PLACE_ICON_NAMES[k] + '-white', 16, 16, False);
+    FPlaceIcons[k] := FtApp().GetIconBitmap(names[k], 16, 16, False);
+    FPlaceIconsDark[k] := FtApp().GetIconBitmap(names[k], 16, 16, True);
+    FPlaceIconsSelected[k] := FtApp().GetIconBitmap(names[k] + '-white', 16, 16, False);
   end;
 end;
 
 procedure TFileSamaWindow.FreeIcons();
 var
-  i: Integer;
   k: TFileSamaPlaceIconKind;
 begin
   if FIconCache <> nil then
   begin
-    for i := 0 to FIconCache.Count - 1 do
-      if Assigned(FIconCache.Objects[i]) then
-        TFtBitmap(FIconCache.Objects[i]).Free();
-    FreeAndNil(FIconCache);
+    FIconCache.Clear();
+    FIconCache.Free();
+    FIconCache := nil;
   end;
 
   for k := Low(TFileSamaPlaceIconKind) to High(TFileSamaPlaceIconKind) do
   begin
-    FreeAndNil(FPlaceIcons[k]);
-    FreeAndNil(FPlaceIconsDark[k]);
-    FreeAndNil(FPlaceIconsSelected[k]);
+    FPlaceIcons[k] := nil;
+    FPlaceIconsDark[k] := nil;
+    FPlaceIconsSelected[k] := nil;
   end;
 end;
 
-function TFileSamaWindow.GetCachedIcon(const AIconName: string; ASize: Integer): TFtBitmap;
+function TFileSamaWindow.GetCachedIcon(const AIconName: string; ASize: Int32): TFtBitmap;
 var
   key: string;
-  idx: Integer;
   bmp: TFtBitmap;
 begin
   if FIconCache = nil then
-  begin
-    FIconCache := TStringList.Create();
-    FIconCache.Sorted := True;
-    FIconCache.Duplicates := dupIgnore;
-  end;
+    FIconCache := TDictionary<string, TFtBitmap>.Create();
 
   key := Format('%s@%d', [AIconName, ASize]);
-  idx := FIconCache.IndexOf(key);
-  if idx >= 0 then
-    Exit(TFtBitmap(FIconCache.Objects[idx]));
+  if FIconCache.TryGetValue(key, bmp) then
+    Exit(bmp);
 
   bmp := FtApp().GetIconBitmap(AIconName, ASize, ASize, FtApp().DarkMode);
   if bmp = nil then
     bmp := FtApp().GetIconBitmap('file', ASize, ASize, FtApp().DarkMode);
 
-  FIconCache.AddObject(key, bmp);
+  FIconCache.Add(key, bmp);
   Result := bmp;
 end;
 
 function TFileSamaWindow.GetFileIcon(AIsDirectory: Boolean; const AFileName: string; AGrid: Boolean = False): TFtBitmap;
 var
-  sz: Integer;
+  sz: Int32;
   iconName: string;
 begin
   if AGrid then sz := 48 else sz := 16;
@@ -502,56 +533,33 @@ end;
 
 procedure TFileSamaWindow.SetupPlacesTree();
 var
-  homeDir, bkmkFile, line, uri, bLabel, bPath, devTitle, devTarget: string;
-  spacePos, i: Integer;
-  tf: TextFile;
+  homeDir, bkmkFile, bkmkText, line, uri, bLabel, bPath, devTitle, devTarget: string;
+  spacePos, i: Int32;
+  bkmkLines: TList<string>;
   compNode, devNode: TFtTreeNode;
   devices: TStorageDeviceArray;
   devItem: TStorageDevice;
 
-  procedure FreeAllNodeData(ANode: TFtTreeNode);
-  var
-    j: Integer;
-    ch: TFtTreeNode;
-  begin
-    if ANode = nil then Exit;
-    if Assigned(ANode.Data) then
-    begin
-      FreeMem(ANode.Data);
-      ANode.Data := nil;
-    end;
-    for j := 0 to ANode.ChildCount - 1 do
-    begin
-      ch := ANode.Children[j];
-      FreeAllNodeData(ch);
-    end;
-  end;
-
   procedure AddPlaceNode(AParent: TFtTreeNode; const AText, APath: string; AKind: TFileSamaPlaceIconKind);
   var
     n: TFtTreeNode;
-    pathBuf: PChar;
   begin
-    if (APath <> homeDir) and (APath <> '/') and not DirectoryExists(APath) and (Pos('/dev/', APath) <> 1) then
+    if (APath <> homeDir) and (APath <> '/') and not DirectoryExists(APath) and not StartsStr('/dev/', APath) then
       Exit;
     n := FPlacesTree.AddNode(AText, AParent);
     n.Expanded := True;
     n.SetIcon(FPlaceIcons[AKind]);
     n.IconDark := FPlaceIconsDark[AKind];
     n.IconSelected := FPlaceIconsSelected[AKind];
-    GetMem(pathBuf, Length(APath) + 1);
-    Move(Pointer(APath)^, pathBuf^, Length(APath));
-    pathBuf[Length(APath)] := #0;
-    n.Data := pathBuf;
+    n.Tag := FPlacePaths.Count;
+    FPlacePaths.Add(APath);
   end;
 
 begin
   if FPlacesTree = nil then Exit;
-  if FPlacesTree.Root <> nil then
-  begin
-    FreeAllNodeData(FPlacesTree.Root);
-    FPlacesTree.Clear();
-  end;
+  if FPlacePaths <> nil then
+    FPlacePaths.Clear();
+  FPlacesTree.Clear();
 
   homeDir := GetHomeDir();
 
@@ -559,62 +567,63 @@ begin
   compNode := FPlacesTree.AddNode('Computer');
   compNode.IsHeader := True;
   compNode.Expanded := True;
+  compNode.Tag := -1;
 
-  AddPlaceNode(compNode, 'Home',      homeDir, pikHome);
-  AddPlaceNode(compNode, 'Desktop',   GetDesktopDir(), pikDesktop);
-  AddPlaceNode(compNode, 'Documents', GetDocumentsDir(), pikDocuments);
-  AddPlaceNode(compNode, 'Downloads', GetDownloadsDir(), pikDownloads);
-  AddPlaceNode(compNode, 'Pictures',  GetPicturesDir(), pikPictures);
-  AddPlaceNode(compNode, 'Music',     GetMusicDir(), pikMusic);
-  AddPlaceNode(compNode, 'Videos',    GetVideosDir(), pikVideos);
-  AddPlaceNode(compNode, 'Root',      '/', pikDrive);
-  AddPlaceNode(compNode, 'Trash',     GetTrashFilesDir(), pikTrash);
+  AddPlaceNode(compNode, 'Home',      homeDir, TFileSamaPlaceIconKind.pikHome);
+  AddPlaceNode(compNode, 'Desktop',   GetDesktopDir(), TFileSamaPlaceIconKind.pikDesktop);
+  AddPlaceNode(compNode, 'Documents', GetDocumentsDir(), TFileSamaPlaceIconKind.pikDocuments);
+  AddPlaceNode(compNode, 'Downloads', GetDownloadsDir(), TFileSamaPlaceIconKind.pikDownloads);
+  AddPlaceNode(compNode, 'Pictures',  GetPicturesDir(), TFileSamaPlaceIconKind.pikPictures);
+  AddPlaceNode(compNode, 'Music',     GetMusicDir(), TFileSamaPlaceIconKind.pikMusic);
+  AddPlaceNode(compNode, 'Videos',    GetVideosDir(), TFileSamaPlaceIconKind.pikVideos);
+  AddPlaceNode(compNode, 'Root',      '/', TFileSamaPlaceIconKind.pikDrive);
+  AddPlaceNode(compNode, 'Trash',     GetTrashFilesDir(), TFileSamaPlaceIconKind.pikTrash);
 
   { Bookmarks from ~/.config/gtk-3.0/bookmarks }
   bkmkFile := homeDir + '/.config/gtk-3.0/bookmarks';
   if FileExists(bkmkFile) then
   begin
-    AssignFile(tf, bkmkFile);
-    {$I-}
-    Reset(tf);
-    {$I+}
-    if IOResult = 0 then
+    bkmkText := FtReadTextFile(bkmkFile);
+    if bkmkText <> '' then
     begin
-      while not Eof(tf) do
-      begin
-        ReadLn(tf, line);
-        line := Trim(line);
-        if (line = '') or (line[1] = '#') then Continue;
-        if Pos('file://', line) = 1 then
+      bkmkLines := SplitLines(bkmkText);
+      try
+        for i := 0 to bkmkLines.Count - 1 do
         begin
-          spacePos := Pos(' ', line);
-          if spacePos > 0 then
+          line := Trim(bkmkLines[i]);
+          if (line = '') or (line[0] = Ord('#')) then Continue;
+          if StartsStr('file://', line) then
           begin
-            uri := Copy(line, 1, spacePos - 1);
-            bLabel := Trim(Copy(line, spacePos + 1, MaxInt));
-          end
-          else
-          begin
-            uri := line;
-            bLabel := '';
+            spacePos := Pos(' ', line);
+            if spacePos >= 0 then
+            begin
+              uri := Copy(line, 0, spacePos);
+              bLabel := Trim(Copy(line, spacePos + 1, Length(line) - spacePos - 1));
+            end
+            else
+            begin
+              uri := line;
+              bLabel := '';
+            end;
+            bPath := UriToPath(uri);
+            if bLabel = '' then
+              bLabel := ExtractFileName(bPath);
+            if bLabel = '' then
+              bLabel := bPath;
+            if (bPath <> homeDir) and
+               (bPath <> GetDesktopDir()) and
+               (bPath <> GetDocumentsDir()) and
+               (bPath <> GetDownloadsDir()) and
+               (bPath <> GetPicturesDir()) and
+               (bPath <> GetMusicDir()) and
+               (bPath <> GetVideosDir()) and
+               DirectoryExists(bPath) then
+              AddPlaceNode(compNode, bLabel, bPath, TFileSamaPlaceIconKind.pikBookmark);
           end;
-          bPath := UriToPath(uri);
-          if bLabel = '' then
-            bLabel := ExtractFileName(bPath);
-          if bLabel = '' then
-            bLabel := bPath;
-          if (bPath <> homeDir) and
-             (bPath <> GetDesktopDir()) and
-             (bPath <> GetDocumentsDir()) and
-             (bPath <> GetDownloadsDir()) and
-             (bPath <> GetPicturesDir()) and
-             (bPath <> GetMusicDir()) and
-             (bPath <> GetVideosDir()) and
-             DirectoryExists(bPath) then
-            AddPlaceNode(compNode, bLabel, bPath, pikBookmark);
         end;
+      finally
+        bkmkLines.Free();
       end;
-      CloseFile(tf);
     end;
   end;
 
@@ -622,6 +631,7 @@ begin
   devNode := FPlacesTree.AddNode('Devices');
   devNode.IsHeader := True;
   devNode.Expanded := True;
+  devNode.Tag := -1;
 
   devices := GetStorageDevices();
   for i := 0 to High(devices) do
@@ -650,7 +660,7 @@ begin
     else
       devTarget := devItem.DevPath;
 
-    AddPlaceNode(devNode, devTitle, devTarget, pikDrive);
+    AddPlaceNode(devNode, devTitle, devTarget, TFileSamaPlaceIconKind.pikDrive);
   end;
 end;
 
@@ -665,7 +675,7 @@ end;
 procedure TFileSamaWindow.SetupUI();
 var
   w: TFtWidget;
-  i: Integer;
+  i: Int32;
 begin
   w := FindWidget('tabNotebook');
   if w is TFtNotebook then
@@ -752,14 +762,12 @@ begin
       FFileGrid.ContextMenu := FFileContextMenu;
   end;
 
-  // Wire up button signals
   if FBtnBack <> nil then FBtnBack.OnClick := @ActionBack;
   if FBtnForward <> nil then FBtnForward.OnClick := @ActionForward;
   if FBtnUp <> nil then FBtnUp.OnClick := @ActionUp;
   if FBtnHome <> nil then FBtnHome.OnClick := @ActionHome;
   if FBtnNewFolder <> nil then FBtnNewFolder.OnClick := @ActionNewFolder;
 
-  // Wire up widget signals
   if FPathBar <> nil then FPathBar.OnNavigate := @HandlePathNavigate;
   if FPlacesTree <> nil then FPlacesTree.OnSelect := @HandleTreeSelect;
   if FSearchEntry <> nil then FSearchEntry.OnChange := @HandleSearchChange;
@@ -782,7 +790,6 @@ begin
     UpdateTableSortIndicators();
   end;
 
-  // Wire up Menu actions
   HookMenu('newFolderItem', @MenuNewFolder);
   HookMenu('propertiesItem', @MenuProperties);
   HookMenu('quitItem', @MenuQuit);
@@ -807,11 +814,9 @@ begin
   HookMenu('openTerminalItem', @MenuOpenTerminal);
   HookMenu('aboutItem', @MenuAbout);
 
-  // Search menu actions
   HookMenu('searchItem', @MenuSearch);
   HookMenu('searchRecursiveItem', @MenuSearchRecursive);
 
-  // Context menu actions
   HookMenu('ctxOpenItem', @MenuOpenSelection);
   HookMenu('ctxOpenNewTabItem', @MenuOpenSelectionNewTab);
   HookMenu('ctxRestoreItem', @MenuRestoreSelection);
@@ -827,7 +832,6 @@ begin
   FPlacesContextMenu := TFtContextMenu.Create(Self);
   FDndAskMenu := TFtContextMenu.Create(Self);
 
-  // Window keyboard shortcuts, middle-click / context handlers, and XDND
   Self.OnKey := @HandleWindowKey;
   Self.OnMouseDown := @HandleWindowMouseDown;
   Self.OnDropEnter := @HandleWindowDropEnter;
@@ -865,14 +869,11 @@ begin
   if FNavigating then Exit;
   FNavigating := True;
   try
-    resolved := ExpandFileName(APath);
-    while (Length(resolved) > 1) and (resolved[Length(resolved)] = '/') do
-      SetLength(resolved, Length(resolved) - 1);
+    resolved := CleanSlashes(ExpandFileName(APath));
     if not DirectoryExists(resolved) then Exit;
 
     if AAddToHistory then
     begin
-      // Trim forward history if we are in the middle of stack
       while FHistory.Count > FHistoryIndex + 1 do
         FHistory.Delete(FHistory.Count - 1);
       FHistory.Add(resolved);
@@ -882,10 +883,9 @@ begin
     GetSharedThumbnailService().CancelPending();
     FModel.ScanDirectory(resolved);
 
-    // Update active tab watch refcounts and tab title
     if (FTabs <> nil) and (FActiveTabIndex >= 0) and (FActiveTabIndex < FTabs.Count) then
     begin
-      activeTab := TFileTabState(FTabs[FActiveTabIndex]);
+      activeTab := FTabs[FActiveTabIndex];
       oldTabPath := activeTab.CurrentPath;
       if oldTabPath <> resolved then
       begin
@@ -896,7 +896,7 @@ begin
         activeTab.CurrentPath := resolved;
       end;
       activeTab.NeedsRefresh := False;
-      activeTab.History.Assign(FHistory);
+      CopyStringList(FHistory, activeTab.History);
       activeTab.HistoryIndex := FHistoryIndex;
       if (FTabNotebook <> nil) and (FActiveTabIndex < FTabNotebook.PageCount) then
       begin
@@ -932,10 +932,11 @@ end;
 
 procedure TFileSamaWindow.RefreshTable();
 var
-  i, rowIdx, gridIdx: Integer;
+  i, rowIdx, gridIdx: Int32;
   item: TFileItem;
   matches: Boolean;
   thumbBmp: TFtBitmap;
+  emptyCells: array of string;
 begin
   if (FFileTable = nil) and (FFileGrid = nil) then Exit;
 
@@ -944,15 +945,15 @@ begin
   if FFileTable <> nil then FFileTable.Clear();
   if FFileGrid <> nil then FFileGrid.Clear();
   SetLength(FFilteredIndices, 0);
+  SetLength(emptyCells, 0);
 
   for i := 0 to FModel.Count - 1 do
   begin
     item := FModel[i];
 
-    // Filter check (when not already filtered by recursive search)
-    if (FFilterQuery <> '') and (not FSearchRecursive) and (FFilterQuery[1] <> '*') then
+    if (FFilterQuery <> '') and (not FSearchRecursive) and (FFilterQuery[0] <> Ord('*')) then
     begin
-      matches := Pos(LowerCase(FFilterQuery), LowerCase(item.Name)) > 0;
+      matches := Pos(LowerCase(FFilterQuery), LowerCase(item.Name)) >= 0;
       if not matches then Continue;
     end;
 
@@ -961,7 +962,7 @@ begin
 
     if FFileTable <> nil then
     begin
-      rowIdx := FFileTable.AddRow([]);
+      rowIdx := FFileTable.AddRow(emptyCells);
       FFileTable.SetCell(rowIdx, 0, item.Name);
       FFileTable.SetCell(rowIdx, 1, item.SizeFormatted);
       FFileTable.SetCell(rowIdx, 2, item.ModTimeFormatted);
@@ -991,7 +992,7 @@ end;
 
 procedure TFileSamaWindow.HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
 var
-  i, modelIdx: Integer;
+  i, modelIdx: Int32;
 begin
   if (FFileGrid = nil) or (ABitmap = nil) then Exit;
 
@@ -1024,8 +1025,7 @@ end;
 
 procedure TFileSamaWindow.UpdateStatusBar();
 var
-  dirs, files: Integer;
-  i: Integer;
+  dirs, files, i: Int32;
   infoStr: string;
 begin
   dirs := 0;
@@ -1046,10 +1046,6 @@ begin
     FStatusRight.Text := GetAvailableDiskSpace(FModel.CurrentPath);
 end;
 
-// -----------------------------------------------------------------------------
-// Signal Handlers
-// -----------------------------------------------------------------------------
-
 procedure TFileSamaWindow.HandlePathNavigate(Sender: TObject; const Path: string);
 begin
   NavigateTo(Path, True);
@@ -1067,7 +1063,7 @@ end;
 
 function TFileSamaWindow.GetSelectedItem(out AItem: TFileItem): Boolean;
 var
-  selIdx, modelIdx: Integer;
+  selIdx, modelIdx: Int32;
 begin
   AItem := nil;
   Result := False;
@@ -1099,11 +1095,12 @@ end;
 
 function TFileSamaWindow.GetSelectedItems(out AItems: TFileItemArray): Boolean;
 var
-  indices: TIntegerDynArray;
-  i, selIdx, modelIdx: Integer;
+  indices: array of Int32;
+  i, selIdx, modelIdx: Int32;
   item: TFileItem;
 begin
   SetLength(AItems, 0);
+  SetLength(indices, 0);
 
   if FViewMode = fsvmList then
   begin
@@ -1155,7 +1152,7 @@ end;
 
 procedure TFileSamaWindow.ApplyViewMode(AMode: TFileSamaViewMode; APersist: Boolean);
 var
-  selIdx, itemIdx, i: Integer;
+  selIdx, itemIdx, i: Int32;
 begin
   FViewMode := AMode;
   if APersist then
@@ -1218,44 +1215,65 @@ end;
 
 procedure TFileSamaWindow.LoadSettings();
 var
-  ini: TIniFile;
-  modeStr: string;
-  i: Integer;
-  colW: Double;
+  content, section, line, key, val, modeStr: string;
+  lines: TList<string>;
+  i, eqPos, colIdx: Int32;
+  colW: Float64;
 begin
   if (FConfigPath = '') or not FileExists(FConfigPath) then Exit;
 
-  ini := TIniFile.Create(FConfigPath);
-  try
-    modeStr := LowerCase(Trim(ini.ReadString('View', 'Mode', 'list')));
-    if modeStr = 'grid' then
-      ApplyViewMode(fsvmGrid, True)
-    else
-      ApplyViewMode(fsvmList, True);
+  content := FtReadTextFile(FConfigPath);
+  if content = '' then Exit;
 
-    if FFileTable <> nil then
+  lines := SplitLines(content);
+  try
+    section := '';
+    for i := 0 to lines.Count - 1 do
     begin
-      for i := 0 to 3 do
+      line := Trim(lines[i]);
+      if (line = '') or (line[0] = Ord('#')) or (line[0] = Ord(';')) then Continue;
+      if (line[0] = Ord('[')) and (line[Length(line) - 1] = Ord(']')) then
       begin
-        if i < FFileTable.ColumnCount then
+        section := LowerCase(Trim(Copy(line, 1, Length(line) - 2)));
+        Continue;
+      end;
+      if section <> 'view' then Continue;
+
+      eqPos := Pos('=', line);
+      if eqPos < 0 then Continue;
+      key := LowerCase(Trim(Copy(line, 0, eqPos)));
+      val := Trim(Copy(line, eqPos + 1, Length(line) - eqPos - 1));
+
+      if key = 'mode' then
+      begin
+        modeStr := LowerCase(val);
+        if modeStr = 'grid' then
+          ApplyViewMode(fsvmGrid, True)
+        else
+          ApplyViewMode(fsvmList, True);
+      end
+      else if StartsStr('colwidth', key) and (FFileTable <> nil) then
+      begin
+        colIdx := StrToIntDef(Copy(key, 8, Length(key) - 8), -1);
+        if (colIdx >= 0) and (colIdx <= 3) and (colIdx < FFileTable.ColumnCount) then
         begin
-          colW := ini.ReadFloat('View', 'ColWidth' + IntToStr(i), DEFAULT_COL_WIDTHS[i]);
-          if colW < MIN_COL_WIDTHS[i] then
-            colW := MIN_COL_WIDTHS[i];
-          FFileTable.Columns[i].Width := colW;
+          if not TryStrToFloat(val, colW) then
+            colW := DEFAULT_COL_WIDTHS[colIdx];
+          if colW < MIN_COL_WIDTHS[colIdx] then
+            colW := MIN_COL_WIDTHS[colIdx];
+          FFileTable.Columns[colIdx].Width := colW;
         end;
       end;
     end;
   finally
-    ini.Free();
+    lines.Free();
   end;
 end;
 
 procedure TFileSamaWindow.SaveSettings();
 var
-  ini: TIniFile;
-  cfgDir, modeStr: string;
-  i: Integer;
+  cfgDir, modeStr, textOut: string;
+  i: Int32;
 begin
   if FConfigPath = '' then Exit;
 
@@ -1263,33 +1281,31 @@ begin
   if (cfgDir <> '') and not DirectoryExists(cfgDir) then
     ForceDirectories(cfgDir);
 
-  ini := TIniFile.Create(FConfigPath);
-  try
-    if FPersistedViewMode = fsvmGrid then
-      modeStr := 'grid'
-    else
-      modeStr := 'list';
-    ini.WriteString('View', 'Mode', modeStr);
+  if FPersistedViewMode = fsvmGrid then
+    modeStr := 'grid'
+  else
+    modeStr := 'list';
 
-    if FFileTable <> nil then
+  textOut := '[View]' + LineEnding +
+             'Mode=' + modeStr + LineEnding;
+
+  if FFileTable <> nil then
+  begin
+    for i := 0 to 3 do
     begin
-      for i := 0 to 3 do
-      begin
-        if i < FFileTable.ColumnCount then
-          ini.WriteFloat('View', 'ColWidth' + IntToStr(i), FFileTable.Columns[i].Width);
-      end;
+      if i < FFileTable.ColumnCount then
+        textOut := textOut + 'ColWidth' + IntToStr(i) + '=' + FloatToStr(FFileTable.Columns[i].Width) + LineEnding;
     end;
-    ini.UpdateFile();
-  finally
-    ini.Free();
   end;
+
+  FtWriteTextFile(FConfigPath, textOut);
 end;
 
-procedure TFileSamaWindow.HandleTableSelectRow(Sender: TObject; RowIndex: Integer);
+procedure TFileSamaWindow.HandleTableSelectRow(Sender: TObject; RowIndex: Int32);
 var
-  modelIdx, selCount, selRow: Integer;
+  modelIdx, selCount, selRow: Int32;
   item: TFileItem;
-  indices: TIntegerDynArray;
+  indices: array of Int32;
 begin
   if FFileTable <> nil then
   begin
@@ -1332,9 +1348,9 @@ begin
   UpdateTrashBanner();
 end;
 
-procedure TFileSamaWindow.HandleTableRowDoubleClick(Sender: TObject; RowIndex: Integer);
+procedure TFileSamaWindow.HandleTableRowDoubleClick(Sender: TObject; RowIndex: Int32);
 var
-  modelIdx: Integer;
+  modelIdx: Int32;
   item: TFileItem;
 begin
   if (RowIndex >= 0) and (RowIndex < Length(FFilteredIndices)) then
@@ -1351,11 +1367,11 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.HandleGridSelect(Sender: TObject; ItemIndex: Integer);
+procedure TFileSamaWindow.HandleGridSelect(Sender: TObject; ItemIndex: Int32);
 var
-  modelIdx, selCount, selIdx: Integer;
+  modelIdx, selCount, selIdx: Int32;
   item: TFileItem;
-  indices: TIntegerDynArray;
+  indices: array of Int32;
 begin
   if FFileGrid <> nil then
   begin
@@ -1398,9 +1414,9 @@ begin
   UpdateTrashBanner();
 end;
 
-procedure TFileSamaWindow.HandleGridActivate(Sender: TObject; ItemIndex: Integer);
+procedure TFileSamaWindow.HandleGridActivate(Sender: TObject; ItemIndex: Int32);
 var
-  modelIdx: Integer;
+  modelIdx: Int32;
   item: TFileItem;
 begin
   if (ItemIndex >= 0) and (ItemIndex < Length(FFilteredIndices)) then
@@ -1422,11 +1438,11 @@ var
   query: string;
 begin
   FFilterQuery := Trim(AText);
-  if FSearchRecursive or ((FFilterQuery <> '') and (FFilterQuery[1] = '*')) then
+  if FSearchRecursive or ((FFilterQuery <> '') and (FFilterQuery[0] = Ord('*'))) then
   begin
     query := FFilterQuery;
-    if (query <> '') and (query[1] = '*') then
-      query := Trim(Copy(query, 2, MaxInt));
+    if (query <> '') and (query[0] = Ord('*')) then
+      query := Trim(Copy(query, 1, Length(query) - 1));
     if query <> '' then
       FModel.SearchRecursive(FModel.CurrentPath, query)
     else
@@ -1434,10 +1450,6 @@ begin
   end;
   RefreshTable();
 end;
-
-// -----------------------------------------------------------------------------
-// Button Action Handlers
-// -----------------------------------------------------------------------------
 
 procedure TFileSamaWindow.ActionBack(Sender: TObject);
 begin
@@ -1529,7 +1541,7 @@ end;
 
 procedure TFileSamaWindow.UpdateTableSortIndicators();
 var
-  i: Integer;
+  i: Int32;
 begin
   if FFileTable = nil then Exit;
   for i := 0 to FFileTable.ColumnCount - 1 do
@@ -1546,7 +1558,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.HandleColumnClick(Sender: TObject; ColumnIndex: Integer);
+procedure TFileSamaWindow.HandleColumnClick(Sender: TObject; ColumnIndex: Int32);
 begin
   if FModel.SortColumn = ColumnIndex then
     FModel.Sort(ColumnIndex, not FModel.SortAscending)
@@ -1556,14 +1568,10 @@ begin
   RefreshTable();
 end;
 
-// -----------------------------------------------------------------------------
-// Menu Action Handlers
-// -----------------------------------------------------------------------------
-
 procedure TFileSamaWindow.MenuNewFolder(Sender: TObject);
 var
   folderName: string;
-  i: Integer;
+  i: Int32;
 begin
   folderName := 'New Folder';
   i := 1;
@@ -1600,7 +1608,7 @@ type
     procedure HandleCancel(Sender: TObject);
     procedure HandleRename(Sender: TObject);
     procedure HandleSubmit(Sender: TObject; const AText: string);
-    procedure HandleKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
+    procedure HandleKey(Sender: TObject; AKey: UInt32; AIsDown: Boolean);
   public
     constructor Create(AWin: TFtWindow; AEnt: TFtTextInput);
   end;
@@ -1630,7 +1638,7 @@ begin
   FWindow.Hide();
 end;
 
-procedure TRenamePromptSession.HandleKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
+procedure TRenamePromptSession.HandleKey(Sender: TObject; AKey: UInt32; AIsDown: Boolean);
 begin
   if not AIsDown then Exit;
   if AKey = $FF1B then
@@ -1652,7 +1660,7 @@ var
   entry: TFtTextInput;
   btnCancel, btnRename: TFtButton;
   session: TRenamePromptSession;
-  res: Integer;
+  res: Int32;
   val: string;
 begin
   Result := False;
@@ -1660,10 +1668,10 @@ begin
   dlg := TFtWindow.Create(380, 140, 'Rename');
   dlg.WindowType := ftwtDialog;
   try
-    lbl := TFtLabel.Create(dlg, 20, 16, 340, 20, 'Enter a new name:');
-    entry := TFtTextInput.Create(dlg, 20, 44, 340, 32, ACurrentName);
-    btnCancel := TFtButton.Create(dlg, 180, 92, 80, 30, 'Cancel');
-    btnRename := TFtButton.Create(dlg, 270, 92, 90, 30, 'Rename');
+    lbl := TFtLabel.CreateBoundsWithText(dlg, 20, 16, 340, 20, 'Enter a new name:');
+    entry := TFtTextInput.CreateBoundsWithText(dlg, 20, 44, 340, 32, ACurrentName);
+    btnCancel := TFtButton.CreateBoundsWithCaption(dlg, 180, 92, 80, 30, 'Cancel');
+    btnRename := TFtButton.CreateBoundsWithCaption(dlg, 270, 92, 90, 30, 'Rename');
 
     session := TRenamePromptSession.Create(dlg, entry);
     try
@@ -1697,17 +1705,16 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.HandleWindowKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
+procedure TFileSamaWindow.HandleWindowKey(Sender: TObject; AKey: UInt32; AIsDown: Boolean);
 var
-  mods: Cardinal;
+  mods: UInt32;
   hasCtrl, hasShift, hasAlt: Boolean;
 begin
   if not AIsDown then Exit;
 
-  // If search filter entry is active and typing, let it handle standard typing
   if (FSearchEntry <> nil) and FSearchEntry.Focused then
   begin
-    if AKey = $FF1B then // Escape: clear search and return to list
+    if AKey = $FF1B then
     begin
       FSearchEntry.Text := '';
       FFilterQuery := '';
@@ -1723,7 +1730,7 @@ begin
         if FFileGrid <> nil then FFileGrid.SetFocus();
       end;
     end
-    else if (AKey = $FF0D) or (AKey = $FF8D) then // Enter: focus list/grid
+    else if (AKey = $FF0D) or (AKey = $FF8D) then
     begin
       if FViewMode = fsvmList then
       begin
@@ -1737,7 +1744,6 @@ begin
     Exit;
   end;
 
-  // If path bar is in edit mode, let it handle text editing
   if (FPathBar <> nil) and (FPathBar.Mode = ftpbmEdit) then
     Exit;
 
@@ -1746,7 +1752,6 @@ begin
   hasShift := (mods and FT_KEY_MOD_SHIFT) <> 0;
   hasAlt := (mods and FT_KEY_MOD_ALT) <> 0;
 
-  // BackSpace ($FF08): Return to previous path (or parent directory when at start of history)
   if (AKey = $FF08) and not hasCtrl and not hasAlt then
   begin
     if hasShift then
@@ -1758,7 +1763,6 @@ begin
     Exit;
   end;
 
-  // Escape: clear selection and restore directory summary
   if AKey = $FF1B then
   begin
     if FFileTable <> nil then FFileTable.ClearSelection();
@@ -1767,22 +1771,19 @@ begin
     Exit;
   end;
 
-  // F2: Rename
   if AKey = $FFBF then
   begin
     MenuRename(nil);
     Exit;
   end;
 
-  // F5: Refresh
   if AKey = $FFC2 then
   begin
     MenuRefresh(nil);
     Exit;
   end;
 
-  // Delete / Shift+Delete
-  if (AKey = $FFFF) then
+  if AKey = $FFFF then
   begin
     if hasShift then
       MenuDeletePermanent(nil)
@@ -1791,40 +1792,18 @@ begin
     Exit;
   end;
 
-  // Alt shortcuts
   if hasAlt then
   begin
-    if (AKey = $FF52) then // Alt+Up: Parent Directory
-    begin
-      ActionUp(nil);
-      Exit;
-    end;
-    if (AKey = $FF50) then // Alt+Home: Home Directory
-    begin
-      ActionHome(nil);
-      Exit;
-    end;
-    if (AKey = $FF51) then // Alt+Left: Back
-    begin
-      ActionBack(nil);
-      Exit;
-    end;
-    if (AKey = $FF53) then // Alt+Right: Forward
-    begin
-      ActionForward(nil);
-      Exit;
-    end;
-    if (AKey = $FF0D) or (AKey = $FF8D) then // Alt+Return: Properties
-    begin
-      MenuProperties(nil);
-      Exit;
-    end;
+    if AKey = $FF52 then begin ActionUp(nil); Exit; end;
+    if AKey = $FF50 then begin ActionHome(nil); Exit; end;
+    if AKey = $FF51 then begin ActionBack(nil); Exit; end;
+    if AKey = $FF53 then begin ActionForward(nil); Exit; end;
+    if (AKey = $FF0D) or (AKey = $FF8D) then begin MenuProperties(nil); Exit; end;
   end;
 
-  // Ctrl shortcuts
   if hasCtrl then
   begin
-    if (AKey = $FF09) or (AKey = $FE20) then // Ctrl+Tab / Ctrl+Shift+Tab: Cycle tabs
+    if (AKey = $FF09) or (AKey = $FE20) then
     begin
       if hasShift or (AKey = $FE20) then
         SwitchTabRelative(-1)
@@ -1832,94 +1811,34 @@ begin
         SwitchTabRelative(1);
       Exit;
     end;
-    if hasShift and ((AKey = $6E) or (AKey = $4E)) then // Ctrl+Shift+N: New Folder
-    begin
-      MenuNewFolder(nil);
-      Exit;
-    end;
-    if hasShift and ((AKey = $74) or (AKey = $54)) then // Ctrl+Shift+T: Open Terminal
-    begin
-      MenuOpenTerminal(nil);
-      Exit;
-    end;
-    if (not hasShift) and ((AKey = $74) or (AKey = $54)) then // Ctrl+T: New Tab
-    begin
-      OpenNewTab(GetCurrentPath(), True);
-      Exit;
-    end;
-    if (not hasShift) and ((AKey = $77) or (AKey = $57)) then // Ctrl+W: Close Active Tab
-    begin
-      CloseTab(FActiveTabIndex);
-      Exit;
-    end;
-    if (AKey = $63) or (AKey = $43) then // Ctrl+C: Copy
-    begin
-      MenuCopy(nil);
-      Exit;
-    end;
-    if (AKey = $78) or (AKey = $58) then // Ctrl+X: Cut
-    begin
-      MenuCut(nil);
-      Exit;
-    end;
-    if (AKey = $76) or (AKey = $56) then // Ctrl+V: Paste
-    begin
-      MenuPaste(nil);
-      Exit;
-    end;
-    if (AKey = $61) or (AKey = $41) then // Ctrl+A: Select All
-    begin
-      MenuSelectAll(nil);
-      Exit;
-    end;
-    if (AKey = $68) or (AKey = $48) then // Ctrl+H: Toggle Hidden
-    begin
-      MenuToggleHidden(nil);
-      Exit;
-    end;
-    if (AKey = $6C) or (AKey = $4C) then // Ctrl+L: Location Bar
-    begin
-      MenuGoLocation(nil);
-      Exit;
-    end;
-    if hasShift and ((AKey = $66) or (AKey = $46)) then // Ctrl+Shift+F: Recursive Search
-    begin
-      MenuSearchRecursive(nil);
-      Exit;
-    end;
-    if (AKey = $66) or (AKey = $46) then // Ctrl+F: Search Filter
-    begin
-      MenuSearch(nil);
-      Exit;
-    end;
-    if (AKey = $71) or (AKey = $51) then // Ctrl+Q: Quit
-    begin
-      MenuQuit(nil);
-      Exit;
-    end;
-    if (AKey = $31) then // Ctrl+1: List View
-    begin
-      SetViewMode(fsvmList);
-      Exit;
-    end;
-    if (AKey = $32) then // Ctrl+2: Grid / Icon View
-    begin
-      SetViewMode(fsvmGrid);
-      Exit;
-    end;
-    if (AKey = $002B) or (AKey = $003D) or (AKey = $FFAB) then // Ctrl+Plus/Equal/KP_Add: Zoom In
+    if hasShift and ((AKey = $6E) or (AKey = $4E)) then begin MenuNewFolder(nil); Exit; end;
+    if hasShift and ((AKey = $74) or (AKey = $54)) then begin MenuOpenTerminal(nil); Exit; end;
+    if (not hasShift) and ((AKey = $74) or (AKey = $54)) then begin OpenNewTab(GetCurrentPath(), True); Exit; end;
+    if (not hasShift) and ((AKey = $77) or (AKey = $57)) then begin CloseTab(FActiveTabIndex); Exit; end;
+    if (AKey = $63) or (AKey = $43) then begin MenuCopy(nil); Exit; end;
+    if (AKey = $78) or (AKey = $58) then begin MenuCut(nil); Exit; end;
+    if (AKey = $76) or (AKey = $56) then begin MenuPaste(nil); Exit; end;
+    if (AKey = $61) or (AKey = $41) then begin MenuSelectAll(nil); Exit; end;
+    if (AKey = $68) or (AKey = $48) then begin MenuToggleHidden(nil); Exit; end;
+    if (AKey = $6C) or (AKey = $4C) then begin MenuGoLocation(nil); Exit; end;
+    if hasShift and ((AKey = $66) or (AKey = $46)) then begin MenuSearchRecursive(nil); Exit; end;
+    if (AKey = $66) or (AKey = $46) then begin MenuSearch(nil); Exit; end;
+    if (AKey = $71) or (AKey = $51) then begin MenuQuit(nil); Exit; end;
+    if AKey = $31 then begin SetViewMode(fsvmList); Exit; end;
+    if AKey = $32 then begin SetViewMode(fsvmGrid); Exit; end;
+    if (AKey = $002B) or (AKey = $003D) or (AKey = $FFAB) then
     begin
       if (FViewMode = fsvmGrid) and (FFileGrid <> nil) then
         FFileGrid.ZoomIn();
       Exit;
     end;
-    if (AKey = $002D) or (AKey = $FFAD) then // Ctrl+Minus/KP_Subtract: Zoom Out
+    if (AKey = $002D) or (AKey = $FFAD) then
     begin
       if (FViewMode = fsvmGrid) and (FFileGrid <> nil) then
         FFileGrid.ZoomOut();
       Exit;
     end;
-    if (AKey = $0030) or (AKey = $FFB0) then // Ctrl+0: Reset Zoom
+    if (AKey = $0030) or (AKey = $FFB0) then
     begin
       if (FViewMode = fsvmGrid) and (FFileGrid <> nil) then
         FFileGrid.ZoomLevel := ftizNormal;
@@ -1975,7 +1894,7 @@ procedure TFileSamaWindow.MenuCut(Sender: TObject);
 var
   items: TFileItemArray;
   paths: array of string;
-  i: Integer;
+  i: Int32;
 begin
   if GetSelectedItems(items) then
   begin
@@ -1997,7 +1916,7 @@ procedure TFileSamaWindow.MenuCopy(Sender: TObject);
 var
   items: TFileItemArray;
   paths: array of string;
-  i: Integer;
+  i: Int32;
 begin
   if GetSelectedItems(items) then
   begin
@@ -2031,13 +1950,8 @@ begin
     try
       if msg.Evt = 'complete' then
       begin
-        cleanDst := msg.Destination;
-        while (Length(cleanDst) > 1) and (cleanDst[Length(cleanDst)] = '/') do
-          SetLength(cleanDst, Length(cleanDst) - 1);
-
-        cleanCur := FModel.CurrentPath;
-        while (Length(cleanCur) > 1) and (cleanCur[Length(cleanCur)] = '/') do
-          SetLength(cleanCur, Length(cleanCur) - 1);
+        cleanDst := CleanSlashes(msg.Destination);
+        cleanCur := CleanSlashes(FModel.CurrentPath);
 
         if (cleanDst = cleanCur) or
            (msg.OpType = 'delete') or (msg.OpType = 'trash') or (msg.OpType = 'move') or
@@ -2068,7 +1982,7 @@ end;
 procedure TFileSamaWindow.MenuPaste(Sender: TObject);
 var
   jobId: string;
-  pastedCount: Integer;
+  pastedCount: Int32;
 begin
   if (FOpsClient <> nil) and not FOpsClient.Connected then
     FOpsClient.Connect();
@@ -2081,7 +1995,6 @@ begin
   end
   else
   begin
-    // Fallback synchronous paste
     pastedCount := PasteClipboard(FModel.CurrentPath);
     if pastedCount > 0 then
     begin
@@ -2101,10 +2014,7 @@ begin
   begin
     if PromptRename(item.Name, newName) then
     begin
-      newPath := ExtractFilePath(item.FullPath);
-      if (Length(newPath) > 0) and (newPath[Length(newPath)] <> '/') then
-        newPath := newPath + '/';
-      newPath := newPath + newName;
+      newPath := IncludeTrailingPathDelimiter(ExtractFilePath(item.FullPath)) + newName;
       if RenameItem(item.FullPath, newPath) then
       begin
         NavigateTo(FModel.CurrentPath, False);
@@ -2119,7 +2029,7 @@ procedure TFileSamaWindow.MenuDelete(Sender: TObject);
 var
   items: TFileItemArray;
   paths: array of string;
-  i, count: Integer;
+  i, count: Int32;
   jobId: string;
 begin
   if GetSelectedItems(items) then
@@ -2139,7 +2049,6 @@ begin
     end
     else
     begin
-      // Fallback synchronous
       count := 0;
       for i := 0 to Length(items) - 1 do
       begin
@@ -2165,7 +2074,7 @@ procedure TFileSamaWindow.MenuDeletePermanent(Sender: TObject);
 var
   items: TFileItemArray;
   paths: array of string;
-  i, count: Integer;
+  i, count: Int32;
   promptMsg, jobId, trashInfo: string;
   confirmed, inTrash: Boolean;
 begin
@@ -2202,7 +2111,6 @@ begin
       end
       else
       begin
-        // Synchronous permanent delete (also cleans up .trashinfo when inside Trash)
         count := 0;
         for i := 0 to Length(items) - 1 do
         begin
@@ -2261,7 +2169,7 @@ end;
 
 procedure TFileSamaWindow.MenuResetColumns(Sender: TObject);
 var
-  i: Integer;
+  i: Int32;
 begin
   if FFileTable <> nil then
   begin
@@ -2337,39 +2245,33 @@ end;
 
 { Multi-tab, Trash Banner, Inotify Watcher, Context Menus & XDND Implementation }
 
-function CleanSlashes(const APath: string): string;
-begin
-  Result := APath;
-  while (Length(Result) > 1) and (Result[Length(Result)] = '/') do
-    SetLength(Result, Length(Result) - 1);
-end;
-
 function HasMimeWord(const AMimeList, AWord: string): Boolean;
 var
-  sl: TStringList;
-  i: Integer;
+  sl: TList<string>;
+  i: Int32;
+  target: string;
 begin
   Result := False;
   if (AMimeList = '') or (AWord = '') then Exit;
-  sl := TStringList.Create();
+  target := LowerCase(AWord);
+  sl := SplitLines(LowerCase(AMimeList));
   try
-    sl.Text := LowerCase(AMimeList);
     for i := 0 to sl.Count - 1 do
-      if Trim(sl[i]) = LowerCase(AWord) then
+      if Trim(sl[i]) = target then
         Exit(True);
   finally
     sl.Free();
   end;
 end;
 
-function PointInWidget(W: TFtWidget; AX, AY: Integer): Boolean;
+function PointInWidget(W: TFtWidget; AX, AY: Int32): Boolean;
 begin
   Result := (W <> nil) and W.Showing and
             (AX >= W.X) and (AX < W.X + W.Width) and
             (AY >= W.Y) and (AY < W.Y + W.Height);
 end;
 
-function TFileSamaWindow.GetTabCount(): Integer;
+function TFileSamaWindow.GetTabCount(): Int32;
 begin
   if FTabs <> nil then
     Result := FTabs.Count
@@ -2377,10 +2279,10 @@ begin
     Result := 0;
 end;
 
-function TFileSamaWindow.GetTabPath(AIndex: Integer): string;
+function TFileSamaWindow.GetTabPath(AIndex: Int32): string;
 begin
   if (FTabs <> nil) and (AIndex >= 0) and (AIndex < FTabs.Count) then
-    Result := TFileTabState(FTabs[AIndex]).CurrentPath
+    Result := FTabs[AIndex].CurrentPath
   else
     Result := '';
 end;
@@ -2402,24 +2304,19 @@ end;
 function TFileSamaWindow.ResolvePlaceNodePath(ANode: TFtTreeNode; out AIsTrash: Boolean; AAllowMount: Boolean): string;
 var
   nodeName, targetPath, mountPath: string;
-  pathBuf: PChar;
 begin
   Result := '';
   AIsTrash := False;
   if (ANode = nil) or ANode.IsHeader then Exit;
 
-  if ANode.Data <> nil then
+  if (FPlacePaths <> nil) and (ANode.Tag >= 0) and (ANode.Tag < FPlacePaths.Count) then
   begin
-    targetPath := string(PChar(ANode.Data));
-    if Pos('/dev/', targetPath) = 1 then
+    targetPath := FPlacePaths[ANode.Tag];
+    if StartsStr('/dev/', targetPath) then
     begin
       if AAllowMount and MountBlockDevice(targetPath, mountPath) then
       begin
-        FreeMem(ANode.Data);
-        GetMem(pathBuf, Length(mountPath) + 1);
-        Move(Pointer(mountPath)^, pathBuf^, Length(mountPath));
-        pathBuf[Length(mountPath)] := #0;
-        ANode.Data := pathBuf;
+        FPlacePaths[ANode.Tag] := mountPath;
         Exit(mountPath);
       end
       else
@@ -2503,7 +2400,7 @@ procedure TFileSamaWindow.UpdateTrashBanner();
 var
   inTrash, hasSel, hasDirSel: Boolean;
   items: TFileItemArray;
-  trashCount: Integer;
+  trashCount: Int32;
   mi: TFtMenuItem;
 begin
   inTrash := (FModel <> nil) and IsTrashPath(FModel.CurrentPath);
@@ -2546,12 +2443,12 @@ procedure TFileSamaWindow.SaveCurrentTabState();
 var
   tab: TFileTabState;
   items: TFileItemArray;
-  i: Integer;
+  i: Int32;
 begin
   if (FTabs = nil) or (FActiveTabIndex < 0) or (FActiveTabIndex >= FTabs.Count) then Exit;
-  tab := TFileTabState(FTabs[FActiveTabIndex]);
+  tab := FTabs[FActiveTabIndex];
   tab.CurrentPath := CleanSlashes(FModel.CurrentPath);
-  tab.History.Assign(FHistory);
+  CopyStringList(FHistory, tab.History);
   tab.HistoryIndex := FHistoryIndex;
   tab.SortColumn := FModel.SortColumn;
   tab.SortAscending := FModel.SortAscending;
@@ -2579,7 +2476,7 @@ end;
 
 procedure TFileSamaWindow.RestoreSelectionByPaths(const ASelected: array of string);
 var
-  i, j, modelIdx, firstMatch: Integer;
+  i, j, modelIdx, firstMatch: Int32;
   targetPath: string;
 begin
   if FFileTable <> nil then FFileTable.ClearSelection();
@@ -2610,7 +2507,7 @@ begin
   end;
 end;
 
-function TFileSamaWindow.OpenNewTab(const APath: string; AMakeActive: Boolean): Integer;
+function TFileSamaWindow.OpenNewTab(const APath: string; AMakeActive: Boolean): Int32;
 var
   resolved: string;
   tab: TFileTabState;
@@ -2629,7 +2526,8 @@ begin
   tab.History.Add(resolved);
   tab.HistoryIndex := 0;
 
-  Result := FTabs.Add(tab);
+  Result := FTabs.Count;
+  FTabs.Add(tab);
   if FWatcher <> nil then
     FWatcher.AddWatch(resolved);
 
@@ -2644,7 +2542,7 @@ begin
       if FTabNotebook <> nil then
         FTabNotebook.ActiveIndex := Result;
 
-      FHistory.Assign(tab.History);
+      CopyStringList(tab.History, FHistory);
       FHistoryIndex := tab.HistoryIndex;
       FFilterQuery := '';
       FSearchRecursive := False;
@@ -2668,7 +2566,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.SwitchToTab(AIndex: Integer);
+procedure TFileSamaWindow.SwitchToTab(AIndex: Int32);
 var
   tab: TFileTabState;
   query: string;
@@ -2680,12 +2578,12 @@ begin
   try
     SaveCurrentTabState();
     FActiveTabIndex := AIndex;
-    tab := TFileTabState(FTabs[AIndex]);
+    tab := FTabs[AIndex];
 
     if (FTabNotebook <> nil) and (FTabNotebook.ActiveIndex <> AIndex) then
       FTabNotebook.ActiveIndex := AIndex;
 
-    FHistory.Assign(tab.History);
+    CopyStringList(tab.History, FHistory);
     FHistoryIndex := tab.HistoryIndex;
     FFilterQuery := tab.FilterQuery;
     FSearchRecursive := tab.SearchRecursive;
@@ -2696,8 +2594,8 @@ begin
     if FSearchRecursive and (FFilterQuery <> '') then
     begin
       query := FFilterQuery;
-      if (query <> '') and (query[1] = '*') then
-        query := Trim(Copy(query, 2, MaxInt));
+      if (query <> '') and (query[0] = Ord('*')) then
+        query := Trim(Copy(query, 1, Length(query) - 1));
       if query <> '' then
         FModel.SearchRecursive(tab.CurrentPath, query)
       else
@@ -2738,10 +2636,10 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.CloseTab(AIndex: Integer);
+procedure TFileSamaWindow.CloseTab(AIndex: Int32);
 var
   closingTab: TFileTabState;
-  nextIdx: Integer;
+  nextIdx: Int32;
 begin
   if (FTabs = nil) or (AIndex < 0) or (AIndex >= FTabs.Count) then Exit;
 
@@ -2751,7 +2649,7 @@ begin
     Exit;
   end;
 
-  closingTab := TFileTabState(FTabs[AIndex]);
+  closingTab := FTabs[AIndex];
   if FWatcher <> nil then
     FWatcher.RemoveWatch(closingTab.CurrentPath);
 
@@ -2776,16 +2674,15 @@ begin
     end;
 
     FTabs.Delete(AIndex);
-    closingTab.Free();
     UpdateContentBars();
   finally
     FTabSwitching := False;
   end;
 end;
 
-procedure TFileSamaWindow.SwitchTabRelative(ADelta: Integer);
+procedure TFileSamaWindow.SwitchTabRelative(ADelta: Int32);
 var
-  newIdx: Integer;
+  newIdx: Int32;
 begin
   if (FTabs = nil) or (FTabs.Count <= 1) then Exit;
   newIdx := (FActiveTabIndex + ADelta) mod FTabs.Count;
@@ -2794,13 +2691,13 @@ begin
   SwitchToTab(newIdx);
 end;
 
-procedure TFileSamaWindow.HandleTabChange(Sender: TObject; NewIndex, OldIndex: Integer);
+procedure TFileSamaWindow.HandleTabChange(Sender: TObject; NewIndex, OldIndex: Int32);
 begin
   if FTabSwitching then Exit;
   SwitchToTab(NewIndex);
 end;
 
-procedure TFileSamaWindow.HandleTabClose(Sender: TObject; TabIndex: Integer; var CanClose: Boolean);
+procedure TFileSamaWindow.HandleTabClose(Sender: TObject; TabIndex: Int32; var CanClose: Boolean);
 begin
   CanClose := False;
   CloseTab(TabIndex);
@@ -2810,8 +2707,8 @@ procedure TFileSamaWindow.ReloadActiveTabPreservingState();
 var
   items: TFileItemArray;
   selPaths: array of string;
-  listSX, listSY, gridSX, gridSY: Double;
-  i: Integer;
+  listSX, listSY, gridSX, gridSY: Float64;
+  i: Int32;
   query: string;
 begin
   if FModel = nil then Exit;
@@ -2845,8 +2742,8 @@ begin
   if FSearchRecursive and (FFilterQuery <> '') then
   begin
     query := FFilterQuery;
-    if (query <> '') and (query[1] = '*') then
-      query := Trim(Copy(query, 2, MaxInt));
+    if (query <> '') and (query[0] = Ord('*')) then
+      query := Trim(Copy(query, 1, Length(query) - 1));
     if query <> '' then
       FModel.SearchRecursive(FModel.CurrentPath, query)
     else
@@ -2862,7 +2759,7 @@ begin
   if FFileGrid <> nil then FFileGrid.SetScrollPos(gridSX, gridSY);
 
   if (FTabs <> nil) and (FActiveTabIndex >= 0) and (FActiveTabIndex < FTabs.Count) then
-    TFileTabState(FTabs[FActiveTabIndex]).NeedsRefresh := False;
+    FTabs[FActiveTabIndex].NeedsRefresh := False;
 
   UpdateStatusBar();
   UpdateTrashBanner();
@@ -2871,7 +2768,7 @@ end;
 procedure TFileSamaWindow.PollDirectoryWatches();
 var
   changedPaths: TWatchPathArray;
-  i, t: Integer;
+  i, t: Int32;
   chg, activePath: string;
   tab: TFileTabState;
   needActiveReload: Boolean;
@@ -2899,7 +2796,7 @@ begin
     for t := 0 to FTabs.Count - 1 do
     begin
       if t = FActiveTabIndex then Continue;
-      tab := TFileTabState(FTabs[t]);
+      tab := FTabs[t];
       if CleanSlashes(tab.CurrentPath) = chg then
         tab.NeedsRefresh := True;
     end;
@@ -2923,7 +2820,7 @@ procedure TFileSamaWindow.ActionTrashRestore(Sender: TObject);
 var
   items: TFileItemArray;
   paths: array of string;
-  i, count: Integer;
+  i, count: Int32;
 begin
   if not IsTrashPath(FModel.CurrentPath) then Exit;
 
@@ -2950,7 +2847,7 @@ end;
 procedure TFileSamaWindow.ActionEmptyTrash(Sender: TObject);
 var
   confirmed: Boolean;
-  i: Integer;
+  i: Int32;
 begin
   Inc(FModalDepth);
   try
@@ -2969,8 +2866,8 @@ begin
     begin
       for i := 0 to FTabs.Count - 1 do
       begin
-        if (i <> FActiveTabIndex) and IsTrashPath(TFileTabState(FTabs[i]).CurrentPath) then
-          TFileTabState(FTabs[i]).NeedsRefresh := True;
+        if (i <> FActiveTabIndex) and IsTrashPath(FTabs[i].CurrentPath) then
+          FTabs[i].NeedsRefresh := True;
       end;
     end;
     if IsTrashPath(FModel.CurrentPath) then
@@ -3006,9 +2903,9 @@ begin
   ActionTrashRestore(Sender);
 end;
 
-procedure TFileSamaWindow.HandleWindowMouseDown(Sender: TObject; AX, AY, AButton: Integer);
+procedure TFileSamaWindow.HandleWindowMouseDown(Sender: TObject; AX, AY, AButton: Int32);
 var
-  idx, modelIdx: Integer;
+  idx, modelIdx: Int32;
   item: TFileItem;
   node: TFtTreeNode;
   placePath: string;
@@ -3083,10 +2980,10 @@ begin
   if FFileGrid <> nil then FFileGrid.DropHighlightIndex := -1;
 end;
 
-function TFileSamaWindow.ResolveDropTarget(AX, AY: Integer; out ADestDir: string;
+function TFileSamaWindow.ResolveDropTarget(AX, AY: Int32; out ADestDir: string;
                                            out ADestIsTrash: Boolean; AHighlight: Boolean): Boolean;
 var
-  tabIdx, segIdx, itemIdx, modelIdx: Integer;
+  tabIdx, segIdx, itemIdx, modelIdx: Int32;
   segPath, placePath: string;
   node: TFtTreeNode;
   item: TFileItem;
@@ -3099,7 +2996,6 @@ begin
   if AHighlight then
     ClearDropHighlights();
 
-  // 1. Pill Tab Strip
   if PointInWidget(FTabNotebook, AX, AY) then
   begin
     tabIdx := FTabNotebook.TabIndexAt(AX, AY, hitFlag);
@@ -3112,7 +3008,6 @@ begin
     end;
   end;
 
-  // 2. Breadcrumb PathBar
   if (FPathBar <> nil) and PointInWidget(FPathBar, AX, AY) and (FPathBar.Mode = ftpbmBreadcrumbs) then
   begin
     segIdx := FPathBar.HitTestSegment(AX, AY);
@@ -3129,7 +3024,6 @@ begin
     end;
   end;
 
-  // 3. Sidebar Places / Devices / Trash
   if (FPlacesTree <> nil) and PointInWidget(FPlacesTree, AX, AY) then
   begin
     node := FPlacesTree.NodeAtPosition(AY, hitFlag);
@@ -3145,7 +3039,6 @@ begin
     end;
   end;
 
-  // 4. List View (folder row or directory background)
   if (FViewMode = fsvmList) and PointInWidget(FFileTable, AX, AY) then
   begin
     itemIdx := FFileTable.ItemAtPosition(AX, AY);
@@ -3172,7 +3065,6 @@ begin
     end;
   end;
 
-  // 5. Grid View (folder tile or directory background)
   if (FViewMode = fsvmGrid) and PointInWidget(FFileGrid, AX, AY) then
   begin
     itemIdx := FFileGrid.ItemAtPosition(AX, AY);
@@ -3205,7 +3097,7 @@ function TFileSamaWindow.ExecuteFileTransfer(const ASources: array of string; co
 var
   validSrcs: array of string;
   cleanDest, s, srcParent, jobId, linkPath, opType: string;
-  i, count: Integer;
+  i, count: Int32;
   doMove: Boolean;
 begin
   Result := False;
@@ -3275,10 +3167,10 @@ begin
   begin
     s := CleanSlashes(ASources[i]);
     if not FileExists(s) and not DirectoryExists(s) then Continue;
-    if s = cleanDest then Continue; // Ignore dropping directory onto itself
-    if Copy(cleanDest, 1, Length(s) + 1) = s + '/' then Continue; // Ignore dropping folder into own descendant
+    if s = cleanDest then Continue;
+    if StartsStr(s + '/', cleanDest) then Continue;
     srcParent := CleanSlashes(ExtractFileDir(s));
-    if doMove and (srcParent = cleanDest) then Continue; // Same parent move is no-op
+    if doMove and (srcParent = cleanDest) then Continue;
     SetLength(validSrcs, Length(validSrcs) + 1);
     validSrcs[High(validSrcs)] := s;
   end;
@@ -3314,7 +3206,7 @@ begin
 end;
 
 function TFileSamaWindow.PerformDropPaths(const APaths: array of string; const ADestDir: string;
-                                          AAction: TFtDropAction; AState: Cardinal; ADestIsTrash: Boolean): Boolean;
+                                          AAction: TFtDropAction; AState: UInt32; ADestIsTrash: Boolean): Boolean;
 var
   resolvedAct: TFtDropAction;
   hasCtrl, hasShift, hasAlt: Boolean;
@@ -3330,10 +3222,7 @@ begin
   hasAlt := (AState and FT_KEY_MOD_ALT) <> 0;
 
   if hasAlt or (AAction = ftdaAsk) then
-  begin
-    // Callers with UI show popup; direct programmatic callers can still specify ftdaMove/Copy/Link
-    resolvedAct := ftdaAsk;
-  end
+    resolvedAct := ftdaAsk
   else if hasCtrl and hasShift then
     resolvedAct := ftdaLink
   else if hasCtrl then
@@ -3353,11 +3242,11 @@ begin
   Result := ExecuteFileTransfer(APaths, ADestDir, resolvedAct, False);
 end;
 
-procedure TFileSamaWindow.StartDragFromCurrentView(AX, AY: Integer);
+procedure TFileSamaWindow.StartDragFromCurrentView(AX, AY: Int32);
 var
   items: TFileItemArray;
   uriBuf, s: string;
-  i: Integer;
+  i: Int32;
 begin
   if not GetSelectedItems(items) then Exit;
   if Length(items) = 0 then Exit;
@@ -3386,7 +3275,7 @@ begin
   end;
 end;
 
-procedure TFileSamaWindow.HandleTableStartDrag(Sender: TObject; RowIndex, AX, AY: Integer);
+procedure TFileSamaWindow.HandleTableStartDrag(Sender: TObject; RowIndex, AX, AY: Int32);
 begin
   if (RowIndex >= 0) and (FFileTable <> nil) then
   begin
@@ -3399,7 +3288,7 @@ begin
   StartDragFromCurrentView(AX, AY);
 end;
 
-procedure TFileSamaWindow.HandleIconViewStartDrag(Sender: TObject; ItemIndex, AX, AY: Integer);
+procedure TFileSamaWindow.HandleIconViewStartDrag(Sender: TObject; ItemIndex, AX, AY: Int32);
 begin
   if (ItemIndex >= 0) and (FFileGrid <> nil) then
   begin
@@ -3412,7 +3301,7 @@ begin
   StartDragFromCurrentView(AX, AY);
 end;
 
-function TFileSamaWindow.HandleWindowDropEnter(Sender: TObject; AX, AY: Integer; const AMimeTypes: string; AActions: Integer): TFtDropAction;
+function TFileSamaWindow.HandleWindowDropEnter(Sender: TObject; AX, AY: Int32; const AMimeTypes: string; AActions: Int32): TFtDropAction;
 begin
   FXdndCanAccept := HasMimeWord(AMimeTypes, 'text/uri-list') or
                     HasMimeWord(AMimeTypes, 'text/plain;charset=utf-8') or
@@ -3425,7 +3314,7 @@ begin
     Result := ftdaNone;
 end;
 
-function TFileSamaWindow.HandleWindowDropOver(Sender: TObject; AX, AY: Integer; AState: Cardinal; APreferredAction: TFtDropAction): TFtDropAction;
+function TFileSamaWindow.HandleWindowDropOver(Sender: TObject; AX, AY: Int32; AState: UInt32; APreferredAction: TFtDropAction): TFtDropAction;
 var
   destDir: string;
   destIsTrash, hasShift, hasCtrl, hasAlt: Boolean;
@@ -3469,13 +3358,13 @@ begin
   ClearDropHighlights();
 end;
 
-function TFileSamaWindow.HandleWindowDropData(Sender: TObject; AX, AY: Integer; AAction: TFtDropAction; AState: Cardinal; const AMimeType, AData: string): Boolean;
+function TFileSamaWindow.HandleWindowDropData(Sender: TObject; AX, AY: Int32; AAction: TFtDropAction; AState: UInt32; const AMimeType, AData: string): Boolean;
 var
   destDir, line, pathStr: string;
   destIsTrash, hasAlt, hasCtrl, hasShift: Boolean;
-  lines: TStringList;
+  lines: TList<string>;
   paths: array of string;
-  i: Integer;
+  i: Int32;
 begin
   Result := False;
   ClearDropHighlights();
@@ -3484,16 +3373,15 @@ begin
     Exit(False);
 
   SetLength(paths, 0);
-  lines := TStringList.Create();
+  lines := SplitLines(AData);
   try
-    lines.Text := StringReplace(AData, #13#10, #10, [rfReplaceAll]);
     for i := 0 to lines.Count - 1 do
     begin
       line := Trim(lines[i]);
-      if (line = '') or (line[1] = '#') then Continue;
-      if Copy(LowerCase(line), 1, 7) = 'file://' then
+      if (line = '') or (line[0] = Ord('#')) then Continue;
+      if StartsStr('file://', LowerCase(line)) then
         pathStr := UriToPath(line)
-      else if line[1] = '/' then
+      else if line[0] = Ord('/') then
         pathStr := line
       else
         pathStr := '';

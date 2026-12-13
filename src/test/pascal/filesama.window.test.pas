@@ -3,13 +3,11 @@
 
 unit FileSama.Window.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, IniFiles, fpcunit, testregistry,
-  Floria.Toolkit,
+  Classes, SysUtils, StrUtils, IO.Files, blaise.testing,
+  Floria.Toolkit, Floria.Toolkit.Types,
   Floria.Image.Core,
   FileSama.Model, FileSama.Ops, FileSama.Window, FileSama.Properties, FileSama.Operations, FileSama.Styles,
   FileSama.Thumbnail.Xdg, FileSama.Thumbnail.Service;
@@ -58,16 +56,11 @@ begin
   end;
 
   FTestDir := '/tmp/filesama_win_test_' + IntToStr(GetProcessID());
-  CreateDir(FTestDir);
-  CreateDir(FTestDir + '/subfolder_alpha');
-  CreateDir(FTestDir + '/subfolder_beta');
+  ForceDirectories(FTestDir);
+  ForceDirectories(FTestDir + '/subfolder_alpha');
+  ForceDirectories(FTestDir + '/subfolder_beta');
 
-  with TFileStream.Create(FTestDir + '/document.txt', fmCreate) do
-  try
-    WriteBuffer('test', 4);
-  finally
-    Free();
-  end;
+  WriteFile(FTestDir + '/document.txt', 'test');
 
   FConfigFile := FTestDir + '/filesama_test.ini';
   FWindow := TFileSamaWindow.Create(FTestDir, FConfigFile);
@@ -76,14 +69,14 @@ end;
 procedure TFileWindowTest.TearDown();
 begin
   if FWindow <> nil then
-    FreeAndNil(FWindow);
+  begin
+    FWindow.Close();
+    FWindow.Free();
+    FWindow := nil;
+  end;
 
-  if FileExists(FConfigFile) then
-    DeleteFile(FConfigFile);
-  DeleteFile(FTestDir + '/document.txt');
-  RemoveDir(FTestDir + '/subfolder_alpha');
-  RemoveDir(FTestDir + '/subfolder_beta');
-  RemoveDir(FTestDir);
+  if DirectoryExists(FTestDir) then
+    DeletePermanently(FTestDir);
 end;
 
 procedure TFileWindowTest.TestWindowCreationAndFTMLResolution();
@@ -111,7 +104,7 @@ begin
   AssertEquals('FileTable row count is 3', 3, FWindow.FileTable.RowCount);
 
   // Status text should reflect items count
-  AssertTrue('Status text contains "3 items"', Pos('3 items', FWindow.StatusText.Text) > 0);
+  AssertTrue('Status text contains "3 items"', Pos('3 items', FWindow.StatusText.Text) >= 0);
 end;
 
 procedure TFileWindowTest.TestNavigationHistoryStack();
@@ -144,9 +137,9 @@ var
   subDir, parentDir: string;
 begin
   subDir := FTestDir + '/subfolder_alpha';
-  parentDir := ExtractFilePath(ExcludeTrailingPathDelimiter(FTestDir));
-  if (parentDir <> '/') and (Length(parentDir) > 1) and (parentDir[Length(parentDir)] = '/') then
-    Delete(parentDir, Length(parentDir), 1);
+  parentDir := ExcludeTrailingPathDelimiter(ExtractFilePath(ExcludeTrailingPathDelimiter(FTestDir)));
+  if parentDir = '' then
+    parentDir := '/';
 
   // Navigate to subfolder
   FWindow.NavigateTo(subDir, True);
@@ -318,12 +311,12 @@ begin
   begin
     FWindow.FileGrid.SelectedIndex := 0;
     FWindow.HandleGridSelect(FWindow.FileGrid, 0);
-    AssertTrue('StatusText indicates item selected', Pos('selected', FWindow.StatusText.Text) > 0);
+    AssertTrue('StatusText indicates item selected', Pos('selected', FWindow.StatusText.Text) >= 0);
 
     // Clear selection restores directory items summary
     FWindow.FileGrid.ClearSelection();
     FWindow.HandleGridSelect(FWindow.FileGrid, -1);
-    AssertTrue('StatusText restored to folder summary', Pos('items (', FWindow.StatusText.Text) > 0);
+    AssertTrue('StatusText restored to folder summary', Pos('items (', FWindow.StatusText.Text) >= 0);
   end;
 
   FWindow.ViewMode := fsvmList;
@@ -334,7 +327,7 @@ procedure TFileWindowTest.TestPlacesTreeHierarchy();
 var
   tree: TFtTreeView;
   rootNode, compNode, devNode, homeNode, rootPlaceNode: TFtTreeNode;
-  i: Integer;
+  i: Int32;
 begin
   tree := FWindow.PlacesTree;
   AssertNotNull('PlacesTree must be non-nil', tree);
@@ -371,7 +364,7 @@ begin
   if devNode.ChildCount > 0 then
   begin
     for i := 0 to devNode.ChildCount - 1 do
-      AssertNotNull('Device child node must have Data assigned', devNode.Children[i].Data);
+      AssertTrue('Device child node must have place path index', devNode.Children[i].Tag >= 0);
   end;
 
   // Selecting a section header should be ignored
@@ -512,10 +505,10 @@ begin
   FWindow.MenuPaste(nil);
   // Status text should indicate background paste operation or fallback paste
   AssertTrue('Status text indicates paste operation',
-    (Pos('Pasting items in background', FWindow.StatusText.Text) > 0) or
-    (Pos('Processing', FWindow.StatusText.Text) > 0) or
-    (Pos('Operation completed', FWindow.StatusText.Text) > 0) or
-    (Pos('Pasted', FWindow.StatusText.Text) > 0));
+    (Pos('Pasting items in background', FWindow.StatusText.Text) >= 0) or
+    (Pos('Processing', FWindow.StatusText.Text) >= 0) or
+    (Pos('Operation completed', FWindow.StatusText.Text) >= 0) or
+    (Pos('Pasted', FWindow.StatusText.Text) >= 0));
 end;
 
 procedure TFileWindowTest.TestDynamicIconCaching();
@@ -556,9 +549,9 @@ procedure TFileWindowTest.TestGridThumbnailIntegration();
 var
   sampleImgPath: string;
   img: TFloriaImage;
-  gridItemIdx: Integer;
-  i: Integer;
-  startTick: QWord;
+  gridItemIdx: Int32;
+  i: Int32;
+  startTick: UInt64;
 begin
   sampleImgPath := FTestDir + '/scenic_view.png';
   img := TFloriaImage.Create(100, 80, fpfBGRA32);
@@ -588,6 +581,7 @@ begin
   startTick := GetTickCount64();
   while (FWindow.FileGrid.Items[gridItemIdx].Icon = nil) and (GetTickCount64() - startTick < 2000) do
   begin
+    GetSharedThumbnailService().PollDeliveries();
     Sleep(50);
     if GetSharedThumbnailService().GetCachedBitmap(sampleImgPath, 48, 1710000000) <> nil then
       Break;
@@ -602,7 +596,10 @@ end;
 procedure TFileWindowTest.TestColumnResizeAndPersistence();
 var
   win2, win3: TFileSamaWindow;
-  ini: TIniFile;
+  iniLines: TStringList;
+  iniText, foundMode, trimmedLine: string;
+  i: Int32;
+  replacedCol0: Boolean;
 begin
   // 1. Verify AllowColumnResize and per-column minimum widths
   AssertTrue('FileTable AllowColumnResize must be True', FWindow.FileTable.AllowColumnResize);
@@ -637,7 +634,9 @@ begin
   FWindow.FileTable.Columns[0].Width := 420.0;
   FWindow.FileTable.Columns[1].Width := 115.0;
   FWindow.ViewMode := fsvmGrid;
-  FreeAndNil(FWindow);
+  FWindow.Close();
+  FWindow.Free();
+  FWindow := nil;
 
   AssertTrue('Config INI must be written on Destroy', FileExists(FConfigFile));
 
@@ -652,17 +651,33 @@ begin
     win2.ApplyCliViewMode(fsvmGrid);
     AssertEquals('Active ViewMode reflects CLI override', Ord(fsvmGrid), Ord(win2.ViewMode));
   finally
+    win2.Close();
     win2.Free();
   end;
 
-  ini := TIniFile.Create(FConfigFile);
+  iniText := FtReadTextFile(FConfigFile);
+  foundMode := '';
+  replacedCol0 := False;
+  iniLines := TStringList.Create();
   try
-    AssertEquals('Persisted Mode remains list despite CLI override', 'list', ini.ReadString('View', 'Mode', ''));
-    // Write a tiny width below minimum to verify clamping on load
-    ini.WriteFloat('View', 'ColWidth0', 25.0);
-    ini.UpdateFile();
+    iniLines.Text := iniText;
+    for i := 0 to iniLines.Count - 1 do
+    begin
+      trimmedLine := Trim(iniLines[i]);
+      if StartsStr('Mode=', trimmedLine) then
+        foundMode := Copy(trimmedLine, 5, Length(trimmedLine) - 5)
+      else if StartsStr('ColWidth0=', trimmedLine) then
+      begin
+        iniLines[i] := 'ColWidth0=25';
+        replacedCol0 := True;
+      end;
+    end;
+    AssertEquals('Persisted Mode remains list despite CLI override', 'list', foundMode);
+    if not replacedCol0 then
+      iniLines.Add('ColWidth0=25');
+    FtWriteTextFile(FConfigFile, iniLines.Text);
   finally
-    ini.Free();
+    iniLines.Free();
   end;
 
   win3 := TFileSamaWindow.Create(FTestDir, FConfigFile);
@@ -670,6 +685,7 @@ begin
     AssertEquals('Clamped col 0 loads at >= 140', 140.0, win3.FileTable.Columns[0].Width, 0.1);
     AssertEquals('Reloaded ViewMode is List', Ord(fsvmList), Ord(win3.ViewMode));
   finally
+    win3.Close();
     win3.Free();
   end;
 end;
@@ -688,7 +704,7 @@ begin
 
     sidebarW := FWindow.FindWidget('sidebar');
     AssertNotNull('sidebar widget resolves in dark mode', sidebarW);
-    AssertEquals('sidebar has no hardcoded light background', 0, Pos('#f6f8fa', LowerCase(sidebarW.Style)));
+    AssertEquals('sidebar has no hardcoded light background', -1, Pos('#f6f8fa', LowerCase(sidebarW.Style)));
 
     statusRightW := FWindow.FindWidget('statusRight');
     AssertNotNull('statusRight widget resolves in dark mode', statusRightW);
@@ -807,12 +823,7 @@ begin
   AssertFalse('TrashBanner hidden outside Trash', FWindow.TrashBanner.Visible);
 
   tmpItem := FTestDir + '/banner_trash_item.txt';
-  with TFileStream.Create(tmpItem, fmCreate) do
-  try
-    WriteBuffer('trash', 5);
-  finally
-    Free();
-  end;
+  WriteFile(tmpItem, 'trash');
 
   AssertTrue('TrashItem puts file in Trash', TrashItem(tmpItem));
   trashedFile := GetTrashFilesDir() + '/banner_trash_item.txt';
@@ -836,17 +847,12 @@ end;
 procedure TFileWindowTest.TestDropRoutingAndInotifyPreservation();
 var
   srcFile, subA, subB, liveFile: string;
-  deadline: QWord;
+  deadline: UInt64;
 begin
   subA := FTestDir + '/subfolder_alpha';
   subB := FTestDir + '/subfolder_beta';
   srcFile := FTestDir + '/drag_source.txt';
-  with TFileStream.Create(srcFile, fmCreate) do
-  try
-    WriteBuffer('dnd', 3);
-  finally
-    Free();
-  end;
+  WriteFile(srcFile, 'dnd');
 
   try
     // Ctrl forces Copy on drop (handles either sync fallback or async filesama-ops daemon)
@@ -874,12 +880,7 @@ begin
     FWindow.FileTable.SelectedRow := 0;
 
     liveFile := FTestDir + '/inotify_live.txt';
-    with TFileStream.Create(liveFile, fmCreate) do
-    try
-      WriteBuffer('live', 4);
-    finally
-      Free();
-    end;
+    WriteFile(liveFile, 'live');
 
     Sleep(180);
     FWindow.FlushWatches();

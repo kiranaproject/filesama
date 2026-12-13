@@ -3,12 +3,11 @@
 
 unit FileSama.Ops.Engine.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, BaseUnix,
+  Classes, SysUtils, StrUtils, Generics.Collections, Streams, IO.Files,
+  blaise.testing, Floria.Toolkit.Types,
   FileSama.Ops.Engine, FileSama.Operations;
 
 type
@@ -19,7 +18,7 @@ type
     FDstDir : string;
 
     procedure CreateSyntheticFile(const APath: string; ASizeBytes: Int64);
-    procedure DeleteTree(const ADir: string);
+    procedure RemoveTestTree(const ADir: string);
     function  GetFileSize(const APath: string): Int64;
     function  ReadFileContent(const APath: string): string;
   protected
@@ -44,15 +43,15 @@ implementation
 
 procedure TFileOpsEngineTest.CreateSyntheticFile(const APath: string; ASizeBytes: Int64);
 var
-  fs: TFileStream;
+  fs: TFileOutputStream;
   buf: array[0..4095] of Byte;
   remaining, toWrite: Int64;
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to High(buf) do
     buf[i] := Byte((i + 37) and $FF);
 
-  fs := TFileStream.Create(APath, fmCreate);
+  fs := TFileOutputStream.Create(APath, fmCreate);
   try
     remaining := ASizeBytes;
     while remaining > 0 do
@@ -61,49 +60,31 @@ begin
         toWrite := SizeOf(buf)
       else
         toWrite := remaining;
-      fs.WriteBuffer(buf[0], toWrite);
+      fs.Write(@buf[0], Int(toWrite));
       Dec(remaining, toWrite);
     end;
+    fs.Close();
   finally
     fs.Free();
   end;
 end;
 
-procedure TFileOpsEngineTest.DeleteTree(const ADir: string);
-var
-  rec: TSearchRec;
-  item: string;
+procedure TFileOpsEngineTest.RemoveTestTree(const ADir: string);
 begin
   // Strict safety check: never delete outside /tmp/filesama_ops_test_
-  if (ADir = '') or (Pos('/tmp/filesama_ops_test_', ADir) <> 1) then Exit;
-
-  if FindFirst(ADir + '/*', faAnyFile, rec) = 0 then
-  begin
-    try
-      repeat
-        if (rec.Name = '.') or (rec.Name = '..') then Continue;
-        item := ADir + '/' + rec.Name;
-        if (rec.Attr and faDirectory) <> 0 then
-          DeleteTree(item)
-        else
-          fpUnlink(PChar(item));
-      until FindNext(rec) <> 0;
-    finally
-      FindClose(rec);
-    end;
-  end;
-  fpRmdir(PChar(ADir));
+  if (ADir = '') or not StartsStr('/tmp/filesama_ops_test_', ADir) then Exit;
+  if DirectoryExists(ADir) then
+    DeleteTree(ADir);
 end;
 
 function TFileOpsEngineTest.GetFileSize(const APath: string): Int64;
-var
-  rec: TSearchRec;
 begin
-  Result := -1;
-  if FindFirst(APath, faAnyFile, rec) = 0 then
-  begin
-    Result := rec.Size;
-    FindClose(rec);
+  if not FileExists(APath) then
+    Exit(-1);
+  try
+    Result := FileSize(APath);
+  except
+    Result := -1;
   end;
 end;
 
@@ -125,7 +106,7 @@ procedure TFileOpsEngineTest.SetUp();
 begin
   inherited SetUp();
   // Safe isolated sandbox strictly in /tmp/filesama_ops_test_*
-  FBaseDir := Format('/tmp/filesama_ops_test_%d_%d', [fpGetPID(), GetTickCount64()]);
+  FBaseDir := Format('/tmp/filesama_ops_test_%d_%d', [GetProcessID(), GetTickCount64()]);
   FSrcDir := FBaseDir + '/src';
   FDstDir := FBaseDir + '/dst';
 
@@ -135,8 +116,8 @@ end;
 
 procedure TFileOpsEngineTest.TearDown();
 begin
-  if (FBaseDir <> '') and (Pos('/tmp/filesama_ops_test_', FBaseDir) = 1) then
-    DeleteTree(FBaseDir);
+  if (FBaseDir <> '') and StartsStr('/tmp/filesama_ops_test_', FBaseDir) then
+    RemoveTestTree(FBaseDir);
   inherited TearDown();
 end;
 
@@ -454,27 +435,27 @@ end;
 procedure TFileOpsEngineTest.TestSpeedHistoryAndMetrics();
 var
   task: TFileOperationTask;
-  history: array[0..59] of Double;
-  count, i: Integer;
+  history: array[0..59] of Float64;
+  count, i: Int32;
 begin
   task := TFileOperationTask.Create('job-metrics-test', fotCopy, [], FDstDir, fcrPrompt);
   try
     AssertEquals('Initial history count is 0', 0, task.HistoryCount);
-    AssertEquals('Initial peak speed is 0.0', 0.0, task.PeakSpeedBytesSec);
+    AssertEquals('Initial peak speed is 0.0', 0.0, task.PeakSpeedBytesSec, 0.001);
 
     // Push 65 speed samples: 1.0 to 65.0
     for i := 1 to 65 do
-      task.PushSpeedSample(Double(i * 1024 * 1024)); // 1 MB/s to 65 MB/s
+      task.PushSpeedSample(Float64(i * 1024 * 1024)); // 1 MB/s to 65 MB/s
 
     AssertEquals('History count capped at 60', 60, task.HistoryCount);
-    AssertEquals('Peak speed matches max pushed', Double(65 * 1024 * 1024), task.PeakSpeedBytesSec);
+    AssertEquals('Peak speed matches max pushed', Float64(65 * 1024 * 1024), task.PeakSpeedBytesSec, 0.001);
     AssertEquals('Peak speed formatted correctly', '65.0 MB/s', task.FormatPeakSpeed());
 
     // Read history ring buffer in chronological order
     task.GetSpeedHistory(history, count);
     AssertEquals('Retrieved history count is 60', 60, count);
-    AssertEquals('Oldest sample is 6 MB/s', Double(6 * 1024 * 1024), history[0]);
-    AssertEquals('Newest sample is 65 MB/s', Double(65 * 1024 * 1024), history[59]);
+    AssertEquals('Oldest sample is 6 MB/s', Float64(6 * 1024 * 1024), history[0], 0.001);
+    AssertEquals('Newest sample is 65 MB/s', Float64(65 * 1024 * 1024), history[59], 0.001);
 
     // Metric formatting tests
     task.TotalFiles := 10;
@@ -500,7 +481,7 @@ procedure TFileOpsEngineTest.TestOperationsDialogSpeedGraphAndToggle();
 var
   dlg: TFileOperationsDialog;
   task: TFileOperationTask;
-  tasksList: TFPList;
+  tasksList: TList<TFileOperationTask>;
 begin
   dlg := TFileOperationsDialog.Create();
   try
@@ -517,7 +498,7 @@ begin
 
     // Provide a task and update dialog
     task := TFileOperationTask.Create('job-test-dlg', fotCopy, [], FDstDir, fcrPrompt);
-    tasksList := TFPList.Create();
+    tasksList := TList<TFileOperationTask>.Create();
     try
       task.Status := fosRunning;
       task.TotalFiles := 5;
@@ -530,8 +511,9 @@ begin
       dlg.UpdateFromTasks(tasksList);
       AssertEquals('Primary task assigned', 'job-test-dlg', dlg.PrimaryTask.Id);
     finally
+      tasksList.Clear();
       tasksList.Free();
-      task.Free();
+      task := nil;
     end;
 
     // Collapse details back

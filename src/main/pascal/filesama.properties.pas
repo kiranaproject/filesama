@@ -3,28 +3,35 @@
 
 unit FileSama.Properties;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, DateUtils, BaseUnix, ctypes,
-  Floria.Toolkit, Floria.Toolkit.FTML,
-  FileSama.Model, FileSama.Ops, FileSama.Mime, FileSama.Properties.Thread,
+  Classes, SysUtils, DateUtils, Generics.Collections, IO.Files,
+  Floria.DynLib, Floria.Toolkit, Floria.Toolkit.Types, Floria.Toolkit.FTML,
+  FileSama.Res, FileSama.Model, FileSama.Ops, FileSama.Mime, FileSama.Properties.Thread,
   FileSama.Thumbnail.Service, FileSama.Thumbnail.Generator, FileSama.Styles;
 
 type
   TFileItemArray = array of TFileItem;
 
+  TFilePropertiesInitKind = (fpkSinglePath, fpkSingleItem, fpkMultipleItems, fpkMultiplePaths);
+
   TFilePropertiesDialog = class(TFtFTMLForm)
   private
+    FInitKind          : TFilePropertiesInitKind;
+    FInitItem          : TFileItem;
+    FInitPath          : string;
+    FInitItems         : array of TFileItem;
+    FInitPaths         : array of string;
+    FParentWin         : TFtWindow;
+
     FPaths             : array of string;
     FOriginalNames     : array of string;
     FIsDirectory       : Boolean;
     FIsMultiSelect     : Boolean;
     FMimeType          : string;
-    FStagedMode        : mode_t;
-    FInitialMode       : mode_t;
+    FStagedMode        : UInt32;
+    FInitialMode       : UInt32;
     FHasMixedModes     : Boolean;
     FUpdatingControls  : Boolean;
     FSizeThread        : TDirectorySizeThread;
@@ -76,7 +83,7 @@ type
     procedure PopulateMultiple(const APaths: array of string; const ANames: array of string);
 
     // Event Handlers
-    procedure HandleAccessComboChange(Sender: TObject; SelectedIndex: Integer; const Text: string);
+    procedure HandleAccessComboChange(Sender: TObject; SelectedIndex: Int32; const Text: string);
     procedure HandleExecutableChange(Sender: TObject; Checked: Boolean);
     procedure HandleOctalChange(Sender: TObject; const Text: string);
     procedure HandleApplyEnclosedClick(Sender: TObject);
@@ -85,32 +92,34 @@ type
     procedure HandleCancelClick(Sender: TObject);
     procedure HandleApplyClick(Sender: TObject);
     procedure HandleOkClick(Sender: TObject);
-    procedure HandleKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
+    procedure HandleKey(Sender: TObject; AKey: UInt32; AIsDown: Boolean);
     procedure HandleSizeProgress(Sender: TObject; ATotalBytes, AFileCount, ADirCount: Int64; AIsFinished: Boolean);
     procedure HandleThumbnailReady(const AFilePath: string; ABitmap: TFtBitmap);
+    function  HandleRuntimeTick(ANowMs: UInt64; out ANextDelayMs: Int32): Boolean;
 
     // Helper functions
-    procedure SyncControlsFromMode(AMode: mode_t);
-    function  ModeFromControls(): mode_t;
+    procedure SyncControlsFromMode(AMode: UInt32);
+    function  ModeFromControls(): UInt32;
     procedure PopulateOpenWithTable();
     procedure ApplyChanges();
     function  GetIconName(const AFileName: string; AIsDir: Boolean): string;
-    function  GetOwnerName(AUid: cuint): string;
-    function  GetGroupName(AGid: cuint): string;
-    function  FormatModeString(AMode: mode_t): string;
+    function  GetOwnerName(AUid: UInt32): string;
+    function  GetGroupName(AGid: UInt32): string;
+    function  FormatModeString(AMode: UInt32): string;
   public
-    constructor Create(AItem: TFileItem; AParentWindow: TFtWindow = nil); reintroduce; overload;
-    constructor Create(const APath: string; AParentWindow: TFtWindow = nil); reintroduce; overload;
-    constructor Create(const AItems: array of TFileItem; AParentWindow: TFtWindow = nil); reintroduce; overload;
-    constructor Create(const APaths: array of string; AParentWindow: TFtWindow = nil); reintroduce; overload;
+    constructor Create(const APath: string; AParentWindow: TFtWindow = nil); reintroduce;
+    constructor CreateForItem(AItem: TFileItem; AParentWindow: TFtWindow = nil);
+    constructor CreateForItems(const AItems: array of TFileItem; AParentWindow: TFtWindow = nil);
+    constructor CreateForPaths(const APaths: array of string; AParentWindow: TFtWindow = nil);
+    procedure AfterConstruction(); override;
     destructor Destroy(); override;
 
     procedure CenterOnWindow(AParentWindow: TFtWindow = nil);
 
-    class procedure Execute(AItem: TFileItem; AParentWindow: TFtWindow = nil); overload;
-    class procedure Execute(const APath: string; AParentWindow: TFtWindow = nil); overload;
-    class procedure Execute(const AItems: array of TFileItem; AParentWindow: TFtWindow = nil); overload;
-    class procedure Execute(const APaths: array of string; AParentWindow: TFtWindow = nil); overload;
+    static procedure Execute(AItem: TFileItem; AParentWindow: TFtWindow = nil); overload;
+    static procedure Execute(const APath: string; AParentWindow: TFtWindow = nil); overload;
+    static procedure Execute(const AItems: array of TFileItem; AParentWindow: TFtWindow = nil); overload;
+    static procedure Execute(const APaths: array of string; AParentWindow: TFtWindow = nil); overload;
 
     property Notebook: TFtNotebook read FNotebook;
     property TxtName: TFtTextInput read FTxtName;
@@ -135,16 +144,34 @@ type
     property BtnApply: TFtButton read FBtnApply;
     property BtnOk: TFtButton read FBtnOk;
     property ImgIcon: TFtImage read FImgIcon;
-    property StagedMode: mode_t read FStagedMode write FStagedMode;
+    property StagedMode: UInt32 read FStagedMode write FStagedMode;
   end;
 
-function OctalFromMode(AMode: mode_t): string;
-function ModeFromOctal(const AOctalStr: string; ADefault: mode_t): mode_t;
+function OctalFromMode(AMode: UInt32): string;
+function ModeFromOctal(const AOctalStr: string; ADefault: UInt32): UInt32;
 function FormatFileSize(Bytes: Int64): string;
+function FormatThousands(AValue: Int64): string;
 
 implementation
 
+const
+  POSIX_IRUSR = $0100;
+  POSIX_IWUSR = $0080;
+  POSIX_IXUSR = $0040;
+  POSIX_IRGRP = $0020;
+  POSIX_IWGRP = $0010;
+  POSIX_IXGRP = $0008;
+  POSIX_IROTH = $0004;
+  POSIX_IWOTH = $0002;
+  POSIX_IXOTH = $0001;
+  POSIX_IFMT  = $F000;
+  POSIX_IFDIR = $4000;
+
 type
+  TLinuxStatBuf = array[0..143] of Byte;
+  PUInt32 = ^UInt32;
+  PInt64  = ^Int64;
+
   PPasswd = ^TPasswd;
   TPasswd = record
     pw_name   : PChar;
@@ -164,14 +191,85 @@ type
     gr_mem    : ^PChar;
   end;
 
-function getpwuid(uid: cuint): PPasswd; cdecl; external 'c' name 'getpwuid';
-function getgrgid(gid: cuint): PGroup; cdecl; external 'c' name 'getgrgid';
+function getpwuid(uid: cuint): PPasswd; external 'c' name 'getpwuid';
+function getgrgid(gid: cuint): PGroup; external 'c' name 'getgrgid';
+function c_lstat(path: PChar; buf: Pointer): cint; external 'c' name 'lstat';
+function c_chmod(path: PChar; mode: cuint32): cint; external 'c' name 'chmod';
+function c_rename(oldpath, newpath: PChar): cint; external 'c' name 'rename';
 
-function OctalFromMode(AMode: mode_t): string;
-var
-  oct: Integer;
+function StatMode(const ABuf: TLinuxStatBuf): UInt32;
 begin
-  oct := AMode and 511;
+  Result := PUInt32(@ABuf[24])^;
+end;
+
+function StatUid(const ABuf: TLinuxStatBuf): UInt32;
+begin
+  Result := PUInt32(@ABuf[28])^;
+end;
+
+function StatGid(const ABuf: TLinuxStatBuf): UInt32;
+begin
+  Result := PUInt32(@ABuf[32])^;
+end;
+
+function StatSize(const ABuf: TLinuxStatBuf): Int64;
+begin
+  Result := PInt64(@ABuf[48])^;
+end;
+
+function StatATime(const ABuf: TLinuxStatBuf): Int64;
+begin
+  Result := PInt64(@ABuf[72])^;
+end;
+
+function StatMTime(const ABuf: TLinuxStatBuf): Int64;
+begin
+  Result := PInt64(@ABuf[88])^;
+end;
+
+function FormatUnixDateTime(ASec: Int64): string;
+var
+  dt: DateUtils.TDateTime;
+begin
+  dt := MakeInstantUnix(ASec).ToLocalDateTime(SystemOffset());
+  Result := Format('%.4d-%.2d-%.2d %.2d:%.2d:%.2d', [
+    dt.Date.Year, dt.Date.Month, dt.Date.Day,
+    dt.Time.Hour, dt.Time.Minute, dt.Time.Second
+  ]);
+end;
+
+function FormatThousands(AValue: Int64): string;
+var
+  s, sign: string;
+  i, cnt: Int32;
+begin
+  if AValue < 0 then
+  begin
+    sign := '-';
+    s := IntToStr(-AValue);
+  end
+  else
+  begin
+    sign := '';
+    s := IntToStr(AValue);
+  end;
+  Result := '';
+  cnt := 0;
+  for i := Length(s) - 1 downto 0 do
+  begin
+    if (cnt > 0) and ((cnt mod 3) = 0) then
+      Result := ',' + Result;
+    Result := Chr(s[i]) + Result;
+    Inc(cnt);
+  end;
+  Result := sign + Result;
+end;
+
+function OctalFromMode(AMode: UInt32): string;
+var
+  oct: Int32;
+begin
+  oct := Int32(AMode and 511);
   Result := Format('0%d%d%d', [(oct shr 6) and 7, (oct shr 3) and 7, oct and 7]);
 end;
 
@@ -193,122 +291,160 @@ begin
     Result := Format('%.2f GB', [Bytes / GB]);
 end;
 
-function ModeFromOctal(const AOctalStr: string; ADefault: mode_t): mode_t;
+function ModeFromOctal(const AOctalStr: string; ADefault: UInt32): UInt32;
 var
   s: string;
-  val, i: Integer;
+  val, i: Int32;
+  b: Byte;
 begin
   s := Trim(AOctalStr);
   if s = '' then Exit(ADefault);
-  if (Length(s) > 0) and (s[1] = '0') then
-    Delete(s, 1, 1);
+  if (Length(s) > 0) and (s[0] = Ord('0')) then
+    Delete(s, 0, 1);
   if (Length(s) < 3) or (Length(s) > 4) then Exit(ADefault);
 
   val := 0;
-  for i := 1 to Length(s) do
+  for i := 0 to Length(s) - 1 do
   begin
-    if (s[i] < '0') or (s[i] > '7') then Exit(ADefault);
-    val := (val shl 3) or (Ord(s[i]) - Ord('0'));
+    b := Byte(s[i]);
+    if (b < Ord('0')) or (b > Ord('7')) then Exit(ADefault);
+    val := (val shl 3) or (b - Ord('0'));
   end;
-  Result := mode_t(val);
+  Result := UInt32(val);
 end;
 
 { TFilePropertiesDialog }
-
-constructor TFilePropertiesDialog.Create(AItem: TFileItem; AParentWindow: TFtWindow = nil);
-begin
-  ApplyFileSamaStyles();
-  inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
-  WindowType := ftwtDialog;
-  ResolveControls();
-  SetupBindings();
-  PopulateSingleItem(AItem);
-  CenterOnWindow(AParentWindow);
-end;
 
 constructor TFilePropertiesDialog.Create(const APath: string; AParentWindow: TFtWindow = nil);
 begin
   ApplyFileSamaStyles();
   inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
   WindowType := ftwtDialog;
-  ResolveControls();
-  SetupBindings();
-  PopulateSinglePath(APath);
-  CenterOnWindow(AParentWindow);
+  FInitKind := fpkSinglePath;
+  FInitPath := APath;
+  FParentWin := AParentWindow;
 end;
 
-constructor TFilePropertiesDialog.Create(const AItems: array of TFileItem; AParentWindow: TFtWindow = nil);
+constructor TFilePropertiesDialog.CreateForItem(AItem: TFileItem; AParentWindow: TFtWindow = nil);
+begin
+  ApplyFileSamaStyles();
+  inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
+  WindowType := ftwtDialog;
+  FInitKind := fpkSingleItem;
+  FInitItem := AItem;
+  FParentWin := AParentWindow;
+end;
+
+constructor TFilePropertiesDialog.CreateForItems(const AItems: array of TFileItem; AParentWindow: TFtWindow = nil);
+var
+  i: Int32;
+begin
+  ApplyFileSamaStyles();
+  inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
+  WindowType := ftwtDialog;
+  FInitKind := fpkMultipleItems;
+  SetLength(FInitItems, Length(AItems));
+  for i := 0 to High(AItems) do
+    FInitItems[i] := AItems[i];
+  FParentWin := AParentWindow;
+end;
+
+constructor TFilePropertiesDialog.CreateForPaths(const APaths: array of string; AParentWindow: TFtWindow = nil);
+var
+  i: Int32;
+begin
+  ApplyFileSamaStyles();
+  inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
+  WindowType := ftwtDialog;
+  FInitKind := fpkMultiplePaths;
+  SetLength(FInitPaths, Length(APaths));
+  for i := 0 to High(APaths) do
+    FInitPaths[i] := APaths[i];
+  FParentWin := AParentWindow;
+end;
+
+procedure TFilePropertiesDialog.AfterConstruction();
 var
   paths, names: array of string;
-  i: Integer;
+  i: Int32;
 begin
-  ApplyFileSamaStyles();
-  inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
-  WindowType := ftwtDialog;
+  inherited AfterConstruction();
   ResolveControls();
   SetupBindings();
 
-  if Length(AItems) = 1 then
-    PopulateSingleItem(AItems[0])
-  else
-  begin
-    SetLength(paths, Length(AItems));
-    SetLength(names, Length(AItems));
-    for i := 0 to High(AItems) do
-    begin
-      paths[i] := AItems[i].FullPath;
-      names[i] := AItems[i].Name;
-    end;
-    PopulateMultiple(paths, names);
+  case FInitKind of
+    fpkSingleItem:
+      PopulateSingleItem(FInitItem);
+    fpkSinglePath:
+      PopulateSinglePath(FInitPath);
+    fpkMultipleItems:
+      begin
+        if Length(FInitItems) = 1 then
+          PopulateSingleItem(FInitItems[0])
+        else
+        begin
+          SetLength(paths, Length(FInitItems));
+          SetLength(names, Length(FInitItems));
+          for i := 0 to High(FInitItems) do
+          begin
+            paths[i] := FInitItems[i].FullPath;
+            names[i] := FInitItems[i].Name;
+          end;
+          PopulateMultiple(paths, names);
+        end;
+      end;
+    fpkMultiplePaths:
+      begin
+        if Length(FInitPaths) = 1 then
+          PopulateSinglePath(FInitPaths[0])
+        else
+        begin
+          SetLength(names, Length(FInitPaths));
+          for i := 0 to High(FInitPaths) do
+            names[i] := ExtractFileName(FInitPaths[i]);
+          PopulateMultiple(FInitPaths, names);
+        end;
+      end;
   end;
 
-  CenterOnWindow(AParentWindow);
-end;
-
-constructor TFilePropertiesDialog.Create(const APaths: array of string; AParentWindow: TFtWindow = nil);
-var
-  names: array of string;
-  i: Integer;
-begin
-  ApplyFileSamaStyles();
-  inherited Create(480, 560, 'Properties', 'TFilePropertiesDialog');
-  WindowType := ftwtDialog;
-  ResolveControls();
-  SetupBindings();
-
-  if Length(APaths) = 1 then
-    PopulateSinglePath(APaths[0])
-  else
-  begin
-    SetLength(names, Length(APaths));
-    for i := 0 to High(APaths) do
-      names[i] := ExtractFileName(APaths[i]);
-    PopulateMultiple(APaths, names);
-  end;
-
-  CenterOnWindow(AParentWindow);
+  CenterOnWindow(FParentWin);
+  TFtApp.RegisterRuntimeTick(@HandleRuntimeTick);
 end;
 
 destructor TFilePropertiesDialog.Destroy();
 begin
+  TFtApp.UnregisterRuntimeTick(@HandleRuntimeTick);
   GetSharedThumbnailService().UnregisterListener(@HandleThumbnailReady);
-  if Assigned(FSizeThread) then
+  if FSizeThread <> nil then
   begin
     FSizeThread.Terminate();
     FSizeThread.WaitFor();
-    FreeAndNil(FSizeThread);
+    FSizeThread := nil;
   end;
   SetLength(FPaths, 0);
   SetLength(FOriginalNames, 0);
   SetLength(FAppsList, 0);
+  SetLength(FInitItems, 0);
+  SetLength(FInitPaths, 0);
+  FInitItem := nil;
+  FParentWin := nil;
   inherited Destroy();
+end;
+
+function TFilePropertiesDialog.HandleRuntimeTick(ANowMs: UInt64; out ANextDelayMs: Int32): Boolean;
+begin
+  if FSizeThread <> nil then
+    FSizeThread.PollProgress();
+  GetSharedThumbnailService().PollDeliveries();
+  ANextDelayMs := 50;
+  Result := True;
 end;
 
 procedure TFilePropertiesDialog.CenterOnWindow(AParentWindow: TFtWindow = nil);
 var
-  dlgW, dlgH: Integer;
-  parentX, parentY, parentW, parentH: Integer;
-  screenW, screenH, posX, posY: Integer;
+  dlgW, dlgH: Int32;
+  parentX, parentY, parentW, parentH: Int32;
+  screenW, screenH, posX, posY: Int32;
 begin
   dlgW := Width;
   if dlgW <= 0 then dlgW := 480;
@@ -350,11 +486,11 @@ begin
   SetPosition(posX, posY);
 end;
 
-class procedure TFilePropertiesDialog.Execute(AItem: TFileItem; AParentWindow: TFtWindow = nil);
+static procedure TFilePropertiesDialog.Execute(AItem: TFileItem; AParentWindow: TFtWindow = nil);
 var
   dlg: TFilePropertiesDialog;
 begin
-  dlg := TFilePropertiesDialog.Create(AItem, AParentWindow);
+  dlg := TFilePropertiesDialog.CreateForItem(AItem, AParentWindow);
   try
     dlg.ShowModal();
   finally
@@ -362,7 +498,7 @@ begin
   end;
 end;
 
-class procedure TFilePropertiesDialog.Execute(const APath: string; AParentWindow: TFtWindow = nil);
+static procedure TFilePropertiesDialog.Execute(const APath: string; AParentWindow: TFtWindow = nil);
 var
   dlg: TFilePropertiesDialog;
 begin
@@ -374,11 +510,11 @@ begin
   end;
 end;
 
-class procedure TFilePropertiesDialog.Execute(const AItems: array of TFileItem; AParentWindow: TFtWindow = nil);
+static procedure TFilePropertiesDialog.Execute(const AItems: array of TFileItem; AParentWindow: TFtWindow = nil);
 var
   dlg: TFilePropertiesDialog;
 begin
-  dlg := TFilePropertiesDialog.Create(AItems, AParentWindow);
+  dlg := TFilePropertiesDialog.CreateForItems(AItems, AParentWindow);
   try
     dlg.ShowModal();
   finally
@@ -386,11 +522,11 @@ begin
   end;
 end;
 
-class procedure TFilePropertiesDialog.Execute(const APaths: array of string; AParentWindow: TFtWindow = nil);
+static procedure TFilePropertiesDialog.Execute(const APaths: array of string; AParentWindow: TFtWindow = nil);
 var
   dlg: TFilePropertiesDialog;
 begin
-  dlg := TFilePropertiesDialog.Create(APaths, AParentWindow);
+  dlg := TFilePropertiesDialog.CreateForPaths(APaths, AParentWindow);
   try
     dlg.ShowModal();
   finally
@@ -418,7 +554,6 @@ begin
   FTabPermissions := FindWidget('tabPermissions');
   FTabOpenWith := FindWidget('tabOpenWith');
 
-  // General tab controls
   w := FindWidget('lblPath');
   if w is TFtLabel then FLblPath := TFtLabel(w) else FLblPath := nil;
 
@@ -434,7 +569,6 @@ begin
   w := FindWidget('lblAccessed');
   if w is TFtLabel then FLblAccessed := TFtLabel(w) else FLblAccessed := nil;
 
-  // Permissions tab controls
   w := FindWidget('lblOwner');
   if w is TFtLabel then FLblOwner := TFtLabel(w) else FLblOwner := nil;
 
@@ -459,7 +593,6 @@ begin
   w := FindWidget('btnApplyEnclosed');
   if w is TFtButton then FBtnApplyEnclosed := TFtButton(w) else FBtnApplyEnclosed := nil;
 
-  // Open With tab controls
   w := FindWidget('tblApps');
   if w is TFtTable then FTblApps := TFtTable(w) else FTblApps := nil;
 
@@ -475,7 +608,6 @@ begin
   w := FindWidget('btnAddCustom');
   if w is TFtButton then FBtnAddCustom := TFtButton(w) else FBtnAddCustom := nil;
 
-  // Footer Buttons
   w := FindWidget('btnCancel');
   if w is TFtButton then FBtnCancel := TFtButton(w) else FBtnCancel := nil;
 
@@ -527,7 +659,7 @@ begin
   Result := GetFileItemIconName(AFileName, AIsDir);
 end;
 
-function TFilePropertiesDialog.GetOwnerName(AUid: cuint): string;
+function TFilePropertiesDialog.GetOwnerName(AUid: UInt32): string;
 var
   pw: PPasswd;
 begin
@@ -535,10 +667,10 @@ begin
   if (pw <> nil) and (pw^.pw_name <> nil) then
     Result := Format('%s (%d)', [string(pw^.pw_name), AUid])
   else
-    Result := IntToStr(AUid);
+    Result := IntToStr(Int64(AUid));
 end;
 
-function TFilePropertiesDialog.GetGroupName(AGid: cuint): string;
+function TFilePropertiesDialog.GetGroupName(AGid: UInt32): string;
 var
   gr: PGroup;
 begin
@@ -546,27 +678,25 @@ begin
   if (gr <> nil) and (gr^.gr_name <> nil) then
     Result := Format('%s (%d)', [string(gr^.gr_name), AGid])
   else
-    Result := IntToStr(AGid);
+    Result := IntToStr(Int64(AGid));
 end;
 
-function TFilePropertiesDialog.FormatModeString(AMode: mode_t): string;
-var
-  res: string;
+function TFilePropertiesDialog.FormatModeString(AMode: UInt32): string;
+  function PermChar(AMask: UInt32; const ACh: string): string;
+  begin
+    if (AMode and AMask) <> 0 then
+      Result := ACh
+    else
+      Result := '-';
+  end;
 begin
-  res := '---------';
-  if (AMode and S_IRUSR) <> 0 then res[1] := 'r';
-  if (AMode and S_IWUSR) <> 0 then res[2] := 'w';
-  if (AMode and S_IXUSR) <> 0 then res[3] := 'x';
-  if (AMode and S_IRGRP) <> 0 then res[4] := 'r';
-  if (AMode and S_IWGRP) <> 0 then res[5] := 'w';
-  if (AMode and S_IXGRP) <> 0 then res[6] := 'x';
-  if (AMode and S_IROTH) <> 0 then res[7] := 'r';
-  if (AMode and S_IWOTH) <> 0 then res[8] := 'w';
-  if (AMode and S_IXOTH) <> 0 then res[9] := 'x';
-  Result := res;
+  Result :=
+    PermChar(POSIX_IRUSR, 'r') + PermChar(POSIX_IWUSR, 'w') + PermChar(POSIX_IXUSR, 'x') +
+    PermChar(POSIX_IRGRP, 'r') + PermChar(POSIX_IWGRP, 'w') + PermChar(POSIX_IXGRP, 'x') +
+    PermChar(POSIX_IROTH, 'r') + PermChar(POSIX_IWOTH, 'w') + PermChar(POSIX_IXOTH, 'x');
 end;
 
-procedure TFilePropertiesDialog.SyncControlsFromMode(AMode: mode_t);
+procedure TFilePropertiesDialog.SyncControlsFromMode(AMode: UInt32);
 var
   uR, uW, gR, gW, othR, othW, hasExec: Boolean;
 begin
@@ -574,13 +704,13 @@ begin
   try
     FStagedMode := AMode;
 
-    uR := (AMode and S_IRUSR) <> 0;
-    uW := (AMode and S_IWUSR) <> 0;
-    gR := (AMode and S_IRGRP) <> 0;
-    gW := (AMode and S_IWGRP) <> 0;
-    othR := (AMode and S_IROTH) <> 0;
-    othW := (AMode and S_IWOTH) <> 0;
-    hasExec := ((AMode and (S_IXUSR or S_IXGRP or S_IXOTH)) <> 0);
+    uR := (AMode and POSIX_IRUSR) <> 0;
+    uW := (AMode and POSIX_IWUSR) <> 0;
+    gR := (AMode and POSIX_IRGRP) <> 0;
+    gW := (AMode and POSIX_IWGRP) <> 0;
+    othR := (AMode and POSIX_IROTH) <> 0;
+    othW := (AMode and POSIX_IWOTH) <> 0;
+    hasExec := ((AMode and (POSIX_IXUSR or POSIX_IXGRP or POSIX_IXOTH)) <> 0);
 
     if FCmbOwnerAccess <> nil then
     begin
@@ -613,47 +743,43 @@ begin
   end;
 end;
 
-function TFilePropertiesDialog.ModeFromControls(): mode_t;
+function TFilePropertiesDialog.ModeFromControls(): UInt32;
 var
-  m: mode_t;
+  m: UInt32;
 begin
   m := 0;
 
-  // Owner
   if FCmbOwnerAccess <> nil then
     case FCmbOwnerAccess.SelectedIndex of
-      0: m := m or S_IRUSR or S_IWUSR;
-      1: m := m or S_IRUSR;
+      0: m := m or POSIX_IRUSR or POSIX_IWUSR;
+      1: m := m or POSIX_IRUSR;
     end;
 
-  // Group
   if FCmbGroupAccess <> nil then
     case FCmbGroupAccess.SelectedIndex of
-      0: m := m or S_IRGRP or S_IWGRP;
-      1: m := m or S_IRGRP;
+      0: m := m or POSIX_IRGRP or POSIX_IWGRP;
+      1: m := m or POSIX_IRGRP;
     end;
 
-  // Others
   if FCmbOthersAccess <> nil then
     case FCmbOthersAccess.SelectedIndex of
-      0: m := m or S_IROTH or S_IWOTH;
-      1: m := m or S_IROTH;
+      0: m := m or POSIX_IROTH or POSIX_IWOTH;
+      1: m := m or POSIX_IROTH;
     end;
 
-  // Executable flag
   if (FChkExecutable <> nil) and FChkExecutable.Checked then
   begin
-    m := m or S_IXUSR;
-    if (m and S_IRGRP) <> 0 then m := m or S_IXGRP;
-    if (m and S_IROTH) <> 0 then m := m or S_IXOTH;
+    m := m or POSIX_IXUSR;
+    if (m and POSIX_IRGRP) <> 0 then m := m or POSIX_IXGRP;
+    if (m and POSIX_IROTH) <> 0 then m := m or POSIX_IXOTH;
   end;
 
   Result := m;
 end;
 
-procedure TFilePropertiesDialog.HandleAccessComboChange(Sender: TObject; SelectedIndex: Integer; const Text: string);
+procedure TFilePropertiesDialog.HandleAccessComboChange(Sender: TObject; SelectedIndex: Int32; const Text: string);
 var
-  m: mode_t;
+  m: UInt32;
 begin
   if FUpdatingControls then Exit;
   m := ModeFromControls();
@@ -670,7 +796,7 @@ end;
 
 procedure TFilePropertiesDialog.HandleExecutableChange(Sender: TObject; Checked: Boolean);
 var
-  m: mode_t;
+  m: UInt32;
 begin
   if FUpdatingControls then Exit;
   m := ModeFromControls();
@@ -687,7 +813,7 @@ end;
 
 procedure TFilePropertiesDialog.HandleOctalChange(Sender: TObject; const Text: string);
 var
-  newMode: mode_t;
+  newMode: UInt32;
 begin
   if FUpdatingControls then Exit;
   newMode := ModeFromOctal(Text, FStagedMode);
@@ -697,7 +823,8 @@ end;
 
 procedure TFilePropertiesDialog.PopulateOpenWithTable();
 var
-  i, rowIdx: Integer;
+  i, rowIdx: Int32;
+  emptyCells: array of string;
 begin
   if FTblApps = nil then Exit;
   FTblApps.Clear();
@@ -706,7 +833,6 @@ begin
   begin
     if FNotebook <> nil then
     begin
-      // If directory, hide or disable Open With tab
       if Assigned(FTabOpenWith) then
         FTabOpenWith.Visible := False;
     end;
@@ -714,10 +840,11 @@ begin
   end;
 
   FAppsList := FindAppsForMime(FMimeType);
+  SetLength(emptyCells, 0);
 
   for i := 0 to High(FAppsList) do
   begin
-    rowIdx := FTblApps.AddRow([]);
+    rowIdx := FTblApps.AddRow(emptyCells);
     if FAppsList[i].IsDefault then
       FTblApps.SetCell(rowIdx, 0, FAppsList[i].Name + ' (Default)')
     else
@@ -732,7 +859,7 @@ end;
 
 procedure TFilePropertiesDialog.HandleSetDefaultClick(Sender: TObject);
 var
-  selRow: Integer;
+  selRow: Int32;
   targetApp: TXdgDesktopApp;
 begin
   if (FTblApps = nil) or (FMimeType = '') then Exit;
@@ -762,47 +889,52 @@ end;
 
 procedure TFilePropertiesDialog.HandleApplyEnclosedClick(Sender: TObject);
 var
-  i: Integer;
+  i: Int32;
 
-  procedure ApplyRecursive(const ADir: string; AFileM, ADirM: mode_t);
+  procedure ApplyRecursive(const ADir: string; AFileM, ADirM: UInt32);
   var
-    sr: TSearchRec;
-    pat, childPath: string;
+    entries: TList<TDirEntry>;
+    entry: TDirEntry;
+    idx: Int32;
+    childPath: string;
   begin
-    pat := IncludeTrailingPathDelimiter(ADir) + '*';
-    if FindFirst(pat, faAnyFile or faHidden, sr) = 0 then
-    begin
-      try
-        repeat
-          if (sr.Name = '.') or (sr.Name = '..') then Continue;
-          childPath := IncludeTrailingPathDelimiter(ADir) + sr.Name;
+    try
+      entries := ListDirectory(ADir);
+    except
+      entries := nil;
+    end;
+    if entries = nil then Exit;
 
-          if (sr.Attr and faDirectory) <> 0 then
-          begin
-            fpChmod(PChar(childPath), ADirM);
-            ApplyRecursive(childPath, AFileM, ADirM);
-          end
-          else
-            fpChmod(PChar(childPath), AFileM);
+    try
+      for idx := 0 to entries.Count - 1 do
+      begin
+        entry := entries[idx];
+        childPath := IncludeTrailingPathDelimiter(ADir) + entry.Name;
 
-        until FindNext(sr) <> 0;
-      finally
-        FindClose(sr);
+        if entry.Kind = fkDirectory then
+        begin
+          c_chmod(PChar(childPath), ADirM);
+          ApplyRecursive(childPath, AFileM, ADirM);
+        end
+        else
+          c_chmod(PChar(childPath), AFileM);
       end;
+    finally
+      entries.Free();
     end;
   end;
 
 var
-  dirMode, fileMode: mode_t;
+  dirMode, fileMode: UInt32;
 begin
   fileMode := FStagedMode;
-  dirMode := FStagedMode or S_IXUSR or S_IXGRP or S_IXOTH;
+  dirMode := FStagedMode or POSIX_IXUSR or POSIX_IXGRP or POSIX_IXOTH;
 
   for i := 0 to High(FPaths) do
   begin
     if DirectoryExists(FPaths[i]) then
     begin
-      fpChmod(PChar(FPaths[i]), dirMode);
+      c_chmod(PChar(FPaths[i]), dirMode);
       ApplyRecursive(FPaths[i], fileMode, dirMode);
     end;
   end;
@@ -822,10 +954,10 @@ begin
   begin
     if ADirCount > 0 then
       FLblSize.Text := Format('%s (%s bytes), %d items (%d folders, %d files)',
-        [szStr, FormatFloat('#,##0', ATotalBytes), AFileCount + ADirCount, ADirCount, AFileCount])
+        [szStr, FormatThousands(ATotalBytes), AFileCount + ADirCount, ADirCount, AFileCount])
     else
       FLblSize.Text := Format('%s (%s bytes), %d file(s)',
-        [szStr, FormatFloat('#,##0', ATotalBytes), AFileCount]);
+        [szStr, FormatThousands(ATotalBytes), AFileCount]);
   end
   else
   begin
@@ -835,10 +967,9 @@ end;
 
 procedure TFilePropertiesDialog.ApplyChanges();
 var
-  i: Integer;
+  i: Int32;
   oldPath, newPath, dirPart, newName: string;
 begin
-  // 1. Check for single item rename
   if not FIsMultiSelect and (Length(FPaths) = 1) and (FTxtName <> nil) then
   begin
     newName := Trim(FTxtName.Text);
@@ -847,7 +978,7 @@ begin
       oldPath := FPaths[0];
       dirPart := ExtractFilePath(oldPath);
       newPath := IncludeTrailingPathDelimiter(dirPart) + newName;
-      if fpRename(PChar(oldPath), PChar(newPath)) = 0 then
+      if c_rename(PChar(oldPath), PChar(newPath)) = 0 then
       begin
         FPaths[0] := newPath;
         FOriginalNames[0] := newName;
@@ -858,11 +989,10 @@ begin
     end;
   end;
 
-  // 2. Apply staged permissions
   for i := 0 to High(FPaths) do
   begin
     if FileExists(FPaths[i]) or DirectoryExists(FPaths[i]) then
-      fpChmod(PChar(FPaths[i]), FStagedMode);
+      c_chmod(PChar(FPaths[i]), FStagedMode);
   end;
 
   FInitialMode := FStagedMode;
@@ -886,18 +1016,18 @@ begin
   Hide();
 end;
 
-procedure TFilePropertiesDialog.HandleKey(Sender: TObject; AKey: LongWord; AIsDown: Boolean);
+procedure TFilePropertiesDialog.HandleKey(Sender: TObject; AKey: UInt32; AIsDown: Boolean);
 begin
   if not AIsDown then Exit;
-  if AKey = $FF1B then // Escape
+  if AKey = $FF1B then
     HandleCancelClick(nil)
-  else if (AKey = $FF0D) or (AKey = $FF8D) then // Enter
+  else if (AKey = $FF0D) or (AKey = $FF8D) then
     HandleOkClick(nil);
 end;
 
 procedure TFilePropertiesDialog.PopulateSingleItem(AItem: TFileItem);
 var
-  st: stat;
+  st: TLinuxStatBuf;
   iconName: string;
   hasStat: Boolean;
   thumbBmp: TFtBitmap;
@@ -923,15 +1053,16 @@ begin
   if FLblPath <> nil then
     FLblPath.Text := ExtractFilePath(AItem.FullPath);
 
-  hasStat := (fpLstat(PChar(AItem.FullPath), st) = 0);
+  FillByte(st[0], SizeOf(st), 0);
+  hasStat := (c_lstat(PChar(AItem.FullPath), @st[0]) = 0);
   if hasStat then
   begin
-    FInitialMode := st.st_mode and 511;
+    FInitialMode := StatMode(st) and 511;
     FStagedMode := FInitialMode;
   end
   else
   begin
-    FInitialMode := 420; // 0644
+    FInitialMode := 420;
     FStagedMode := FInitialMode;
   end;
 
@@ -944,7 +1075,7 @@ begin
   if FLblAccessed <> nil then
   begin
     if hasStat then
-      FLblAccessed.Text := FormatDateTime('yyyy-mm-dd hh:nn:ss', UnixToDateTime(st.st_atime))
+      FLblAccessed.Text := FormatUnixDateTime(StatATime(st))
     else
       FLblAccessed.Text := '--';
   end;
@@ -952,7 +1083,7 @@ begin
   if FLblOwner <> nil then
   begin
     if hasStat then
-      FLblOwner.Text := GetOwnerName(st.st_uid)
+      FLblOwner.Text := GetOwnerName(StatUid(st))
     else
       FLblOwner.Text := '--';
   end;
@@ -960,7 +1091,7 @@ begin
   if FLblGroup <> nil then
   begin
     if hasStat then
-      FLblGroup.Text := GetGroupName(st.st_gid)
+      FLblGroup.Text := GetGroupName(StatGid(st))
     else
       FLblGroup.Text := '--';
   end;
@@ -979,7 +1110,7 @@ begin
   else
   begin
     if FLblSize <> nil then
-      FLblSize.Text := Format('%s (%s bytes)', [AItem.SizeFormatted, FormatFloat('#,##0', AItem.Size)]);
+      FLblSize.Text := Format('%s (%s bytes)', [AItem.SizeFormatted, FormatThousands(AItem.Size)]);
   end;
 
   if FImgIcon <> nil then
@@ -1009,10 +1140,12 @@ end;
 
 procedure TFilePropertiesDialog.PopulateSinglePath(const APath: string);
 var
-  st: stat;
+  st: TLinuxStatBuf;
   itemName, iconName, typeDesc, mimeStr: string;
   hasStat, isDir: Boolean;
   thumbBmp: TFtBitmap;
+  modeVal: UInt32;
+  szVal, mtimeVal: Int64;
 begin
   SetLength(FPaths, 1);
   SetLength(FOriginalNames, 1);
@@ -1030,16 +1163,22 @@ begin
   if FLblPath <> nil then
     FLblPath.Text := ExtractFilePath(APath);
 
-  hasStat := (fpLstat(PChar(APath), st) = 0);
+  FillByte(st[0], SizeOf(st), 0);
+  hasStat := (c_lstat(PChar(APath), @st[0]) = 0);
   if hasStat then
   begin
-    isDir := fpS_ISDIR(st.st_mode);
-    FInitialMode := st.st_mode and 511;
+    modeVal := StatMode(st);
+    isDir := ((modeVal and POSIX_IFMT) = POSIX_IFDIR);
+    FInitialMode := modeVal and 511;
+    szVal := StatSize(st);
+    mtimeVal := StatMTime(st);
   end
   else
   begin
     isDir := DirectoryExists(APath);
     FInitialMode := 420;
+    szVal := 0;
+    mtimeVal := 0;
   end;
 
   FIsDirectory := isDir;
@@ -1069,7 +1208,7 @@ begin
   if FLblModified <> nil then
   begin
     if hasStat then
-      FLblModified.Text := FormatDateTime('yyyy-mm-dd hh:nn:ss', UnixToDateTime(st.st_mtime))
+      FLblModified.Text := FormatUnixDateTime(mtimeVal)
     else
       FLblModified.Text := '--';
   end;
@@ -1077,7 +1216,7 @@ begin
   if FLblAccessed <> nil then
   begin
     if hasStat then
-      FLblAccessed.Text := FormatDateTime('yyyy-mm-dd hh:nn:ss', UnixToDateTime(st.st_atime))
+      FLblAccessed.Text := FormatUnixDateTime(StatATime(st))
     else
       FLblAccessed.Text := '--';
   end;
@@ -1085,7 +1224,7 @@ begin
   if FLblOwner <> nil then
   begin
     if hasStat then
-      FLblOwner.Text := GetOwnerName(st.st_uid)
+      FLblOwner.Text := GetOwnerName(StatUid(st))
     else
       FLblOwner.Text := '--';
   end;
@@ -1093,7 +1232,7 @@ begin
   if FLblGroup <> nil then
   begin
     if hasStat then
-      FLblGroup.Text := GetGroupName(st.st_gid)
+      FLblGroup.Text := GetGroupName(StatGid(st))
     else
       FLblGroup.Text := '--';
   end;
@@ -1114,7 +1253,7 @@ begin
     if FLblSize <> nil then
     begin
       if hasStat then
-        FLblSize.Text := Format('%s (%s bytes)', [FormatFileSize(st.st_size), FormatFloat('#,##0', st.st_size)])
+        FLblSize.Text := Format('%s (%s bytes)', [FormatFileSize(szVal), FormatThousands(szVal)])
       else
         FLblSize.Text := '--';
     end;
@@ -1124,7 +1263,7 @@ begin
   begin
     thumbBmp := nil;
     if not isDir and hasStat then
-      thumbBmp := GetSharedThumbnailService().GetCachedBitmap(APath, 48, st.st_mtime);
+      thumbBmp := GetSharedThumbnailService().GetCachedBitmap(APath, 48, mtimeVal);
 
     if thumbBmp <> nil then
       FImgIcon.SetBitmap(thumbBmp, False)
@@ -1136,7 +1275,7 @@ begin
       if not isDir and hasStat and TThumbnailGenerator.CanGenerate(APath) then
       begin
         GetSharedThumbnailService().RegisterListener(@HandleThumbnailReady);
-        GetSharedThumbnailService().Enqueue(APath, st.st_mtime, 48, FtApp().DarkMode);
+        GetSharedThumbnailService().Enqueue(APath, mtimeVal, 48, FtApp().DarkMode);
       end;
     end;
   end;
@@ -1155,11 +1294,11 @@ end;
 
 procedure TFilePropertiesDialog.PopulateMultiple(const APaths: array of string; const ANames: array of string);
 var
-  i: Integer;
-  st: stat;
-  sharedDir, commonMime: string;
+  i: Int32;
+  st: TLinuxStatBuf;
+  sharedDir: string;
   hasDirs: Boolean;
-  firstMode: mode_t;
+  firstMode, curMode: UInt32;
   modesIdentical: Boolean;
 begin
   SetLength(FPaths, Length(APaths));
@@ -1195,18 +1334,19 @@ begin
   hasDirs := False;
   firstMode := 0;
   modesIdentical := True;
-  commonMime := '';
 
   for i := 0 to High(APaths) do
   begin
-    if fpLstat(PChar(APaths[i]), st) = 0 then
+    FillByte(st[0], SizeOf(st), 0);
+    if c_lstat(PChar(APaths[i]), @st[0]) = 0 then
     begin
+      curMode := StatMode(st);
       if i = 0 then
-        firstMode := st.st_mode and 511
-      else if (st.st_mode and 511) <> firstMode then
+        firstMode := curMode and 511
+      else if (curMode and 511) <> firstMode then
         modesIdentical := False;
 
-      if fpS_ISDIR(st.st_mode) then
+      if (curMode and POSIX_IFMT) = POSIX_IFDIR then
         hasDirs := True;
     end;
   end;
@@ -1225,7 +1365,7 @@ begin
   if modesIdentical then
     FStagedMode := firstMode
   else
-    FStagedMode := 420; // 0644 default
+    FStagedMode := 420;
 
   SyncControlsFromMode(FStagedMode);
 
@@ -1241,7 +1381,7 @@ begin
   if FLblSize <> nil then
     FLblSize.Text := 'Calculating total size...';
 
-  FSizeThread := TDirectorySizeThread.Create(APaths, @HandleSizeProgress);
+  FSizeThread := TDirectorySizeThread.CreateMulti(APaths, @HandleSizeProgress);
 
   if FImgIcon <> nil then
   begin

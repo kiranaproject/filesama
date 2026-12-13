@@ -3,14 +3,13 @@
 
 unit FileSama.Thumbnail.Service;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, syncobjs,
+  Classes, SysUtils, Generics.Collections,
   Floria.Image.Core,
   Floria.Toolkit,
+  Floria.Toolkit.Types,
   FileSama.Thumbnail.Xdg,
   FileSama.Thumbnail.Generator;
 
@@ -23,19 +22,25 @@ type
   public
     FilePath     : string;
     MTime        : Int64;
-    TargetPixels : Integer;
+    TargetPixels : Int32;
     DarkMode     : Boolean;
-    GenerationId : Integer;
-    constructor Create(const APath: string; AMTime: Int64; ATargetPx: Integer; ADark: Boolean; AGen: Integer);
+    GenerationId : Int32;
+    constructor Create(const APath: string; AMTime: Int64; ATargetPx: Int32; ADark: Boolean; AGen: Int32);
+  end;
+
+  TThumbnailDelivery = class
+  public
+    FilePath     : string;
+    CacheKey     : string;
+    GenerationId : Int32;
+    Image        : TFloriaImage;
+    constructor Create(const APath, ACacheKey: string; AGen: Int32; AImg: TFloriaImage);
+    destructor Destroy(); override;
   end;
 
   TThumbnailWorkerThread = class(TThread)
   private
-    FService      : TThumbnailService;
-    FCurrentItem  : TThumbnailWorkItem;
-    FDeliverImg   : TFloriaImage;
-    FDeliverPath  : string;
-    procedure DoDeliver();
+    FService : TThumbnailService;
   protected
     procedure Execute(); override;
   public
@@ -46,34 +51,38 @@ type
   TThumbnailService = class
   private
     FLock         : TCriticalSection;
-    FWorkEvent    : PRTLEvent;
-    FQueue        : TFPList;
+    FWorkEvent    : TEvent;
+    FQueue        : TList<TThumbnailWorkItem>;
+    FPending      : TList<TThumbnailDelivery>;
     FWorkers      : array[0..1] of TThumbnailWorkerThread;
-    FMemCache     : TStringList;
-    FLruKeys      : TStringList;
-    FMaxCacheCount: Integer;
-    FListeners    : TFPList;
-    FGenerationId : Integer;
+    FMemCache     : TDictionary<string, TFtBitmap>;
+    FLruKeys      : TList<string>;
+    FMaxCacheCount: Int32;
+    FListeners    : TList<TMethod>;
+    FGenerationId : Int32;
     FShuttingDown : Boolean;
 
-    function  MakeCacheKey(const AFilePath: string; ATargetPixels: Integer; ASourceMTime: Int64): string;
+    function  MakeCacheKey(const AFilePath: string; ATargetPixels: Int32; ASourceMTime: Int64): string;
     procedure EvictOldest();
     function  GetNextWorkItem(): TThumbnailWorkItem;
+    procedure QueueDelivery(AItem: TThumbnailWorkItem; AImage: TFloriaImage);
+    function  HandleRuntimeTick(ANowMs: UInt64; out ANextDelayMs: Int32): Boolean;
   public
-    constructor Create(AMaxCache: Integer = 256);
+    constructor Create(AMaxCache: Int32 = 256);
     destructor Destroy(); override;
 
-    function  GetCachedBitmap(const AFilePath: string; ATargetPixels: Integer; ASourceMTime: Int64): TFtBitmap;
+    function  GetCachedBitmap(const AFilePath: string; ATargetPixels: Int32; ASourceMTime: Int64): TFtBitmap;
     procedure PutCachedBitmap(const AKey: string; ABitmap: TFtBitmap);
-    procedure Enqueue(const AFilePath: string; ASourceMTime: Int64; ATargetPixels: Integer; ADarkMode: Boolean);
+    procedure Enqueue(const AFilePath: string; ASourceMTime: Int64; ATargetPixels: Int32; ADarkMode: Boolean);
     procedure CancelPending();
     procedure ClearCache();
+    procedure PollDeliveries();
 
     procedure RegisterListener(ACallback: TThumbnailReadyCallback);
     procedure UnregisterListener(ACallback: TThumbnailReadyCallback);
     procedure NotifyListeners(const AFilePath: string; ABitmap: TFtBitmap);
 
-    property GenerationId: Integer read FGenerationId;
+    property GenerationId: Int32 read FGenerationId;
     property ShuttingDown: Boolean read FShuttingDown;
   end;
 
@@ -91,12 +100,9 @@ begin
   Result := GSharedService;
 end;
 
-type
-  PCallbackMethod = ^TThumbnailReadyCallback;
-
 { TThumbnailWorkItem }
 
-constructor TThumbnailWorkItem.Create(const APath: string; AMTime: Int64; ATargetPx: Integer; ADark: Boolean; AGen: Integer);
+constructor TThumbnailWorkItem.Create(const APath: string; AMTime: Int64; ATargetPx: Int32; ADark: Boolean; AGen: Int32);
 begin
   inherited Create();
   FilePath := APath;
@@ -106,33 +112,42 @@ begin
   GenerationId := AGen;
 end;
 
+{ TThumbnailDelivery }
+
+constructor TThumbnailDelivery.Create(const APath, ACacheKey: string; AGen: Int32; AImg: TFloriaImage);
+begin
+  inherited Create();
+  FilePath := APath;
+  CacheKey := ACacheKey;
+  GenerationId := AGen;
+  Image := AImg;
+end;
+
+destructor TThumbnailDelivery.Destroy();
+begin
+  if Image <> nil then
+  begin
+    Image.Free();
+    Image := nil;
+  end;
+  inherited Destroy();
+end;
+
 { TThumbnailWorkerThread }
 
 constructor TThumbnailWorkerThread.Create(AService: TThumbnailService);
 begin
-  inherited Create(False);
+  inherited Create(True);
   FService := AService;
   FreeOnTerminate := False;
+  Start();
 end;
 
 destructor TThumbnailWorkerThread.Destroy();
 begin
+  Terminate();
+  WaitFor();
   inherited Destroy();
-end;
-
-procedure TThumbnailWorkerThread.DoDeliver();
-var
-  bmp: TFtBitmap;
-begin
-  if (FDeliverImg <> nil) and (FService <> nil) and not FService.ShuttingDown then
-  begin
-    if (FCurrentItem <> nil) and (FCurrentItem.GenerationId = FService.GenerationId) then
-    begin
-      bmp := TFtBitmap.CreateFromBGRA(FDeliverImg.PixelBuffer, FDeliverImg.Width, FDeliverImg.Height);
-      FService.PutCachedBitmap(FService.MakeCacheKey(FCurrentItem.FilePath, FCurrentItem.TargetPixels, FCurrentItem.MTime), bmp);
-      FService.NotifyListeners(FDeliverPath, bmp);
-    end;
-  end;
 end;
 
 procedure TThumbnailWorkerThread.Execute();
@@ -147,16 +162,11 @@ begin
     if item = nil then
     begin
       if Terminated or FService.ShuttingDown then Break;
-      RTLEventWaitFor(FService.FWorkEvent, 100);
+      FService.FWorkEvent.WaitFor(100);
       Continue;
     end;
 
-    FCurrentItem := item;
-    FDeliverImg := nil;
-    FDeliverPath := item.FilePath;
-
     try
-      // Check generation validity before beginning work
       if (item.GenerationId = FService.GenerationId) and not FService.ShuttingDown then
       begin
         rawImg := TThumbnailGenerator.GetOrGenerateThumbnail(
@@ -164,55 +174,48 @@ begin
 
         if rawImg <> nil then
         begin
-          try
-            if (item.GenerationId = FService.GenerationId) and not FService.ShuttingDown then
-            begin
-              FDeliverImg := rawImg;
-              Synchronize(@DoDeliver);
-              FDeliverImg := nil;
-            end;
-          finally
+          if (item.GenerationId = FService.GenerationId) and not FService.ShuttingDown then
+            FService.QueueDelivery(item, rawImg)
+          else
             rawImg.Free();
-          end;
         end;
       end;
     finally
       item.Free();
-      FCurrentItem := nil;
     end;
   end;
 end;
 
 { TThumbnailService }
 
-constructor TThumbnailService.Create(AMaxCache: Integer);
+constructor TThumbnailService.Create(AMaxCache: Int32);
 var
-  i: Integer;
+  i: Int32;
 begin
   inherited Create();
   FLock := TCriticalSection.Create();
-  FWorkEvent := RTLEventCreate();
-  FQueue := TFPList.Create();
-  FMemCache := TStringList.Create();
-  FMemCache.Sorted := True;
-  FMemCache.Duplicates := dupIgnore;
-  FLruKeys := TStringList.Create();
-  FListeners := TFPList.Create();
+  FWorkEvent := TEvent.Create(False, False);
+  FQueue := TList<TThumbnailWorkItem>.Create();
+  FPending := TList<TThumbnailDelivery>.Create();
+  FMemCache := TDictionary<string, TFtBitmap>.Create();
+  FLruKeys := TList<string>.Create();
+  FListeners := TList<TMethod>.Create();
   FMaxCacheCount := AMaxCache;
   FGenerationId := 1;
   FShuttingDown := False;
 
   for i := Low(FWorkers) to High(FWorkers) do
     FWorkers[i] := TThumbnailWorkerThread.Create(Self);
+
+  TFtApp.RegisterRuntimeTick(@HandleRuntimeTick);
 end;
 
 destructor TThumbnailService.Destroy();
 var
-  i: Integer;
-  item: TThumbnailWorkItem;
-  cbPtr: PCallbackMethod;
+  i: Int32;
 begin
   FShuttingDown := True;
+  TFtApp.UnregisterRuntimeTick(@HandleRuntimeTick);
   CancelPending();
 
   for i := Low(FWorkers) to High(FWorkers) do
@@ -225,62 +228,130 @@ begin
   begin
     if FWorkers[i] <> nil then
     begin
-      RTLEventSetEvent(FWorkEvent);
+      FWorkEvent.SetEvent();
       FWorkers[i].WaitFor();
-      FWorkers[i].Free();
       FWorkers[i] := nil;
     end;
   end;
 
-  RTLEventDestroy(FWorkEvent);
+  if FWorkEvent <> nil then
+  begin
+    FWorkEvent.Free();
+    FWorkEvent := nil;
+  end;
 
   FLock.Enter();
   try
-    for i := 0 to FQueue.Count - 1 do
-    begin
-      item := TThumbnailWorkItem(FQueue[i]);
-      item.Free();
-    end;
+    FQueue.Clear();
     FQueue.Free();
+    FQueue := nil;
+
+    FPending.Clear();
+    FPending.Free();
+    FPending := nil;
 
     ClearCache();
     FMemCache.Free();
+    FMemCache := nil;
     FLruKeys.Free();
+    FLruKeys := nil;
 
-    for i := 0 to FListeners.Count - 1 do
-    begin
-      cbPtr := PCallbackMethod(FListeners[i]);
-      Dispose(cbPtr);
-    end;
+    FListeners.Clear();
     FListeners.Free();
+    FListeners := nil;
   finally
     FLock.Leave();
     FLock.Free();
+    FLock := nil;
   end;
 
   inherited Destroy();
 end;
 
-function TThumbnailService.MakeCacheKey(const AFilePath: string; ATargetPixels: Integer; ASourceMTime: Int64): string;
+function TThumbnailService.HandleRuntimeTick(ANowMs: UInt64; out ANextDelayMs: Int32): Boolean;
+begin
+  PollDeliveries();
+  ANextDelayMs := 50;
+  Result := not FShuttingDown;
+end;
+
+procedure TThumbnailService.QueueDelivery(AItem: TThumbnailWorkItem; AImage: TFloriaImage);
+var
+  key: string;
+  deliv: TThumbnailDelivery;
+begin
+  if (AItem = nil) or (AImage = nil) then Exit;
+  key := MakeCacheKey(AItem.FilePath, AItem.TargetPixels, AItem.MTime);
+  deliv := TThumbnailDelivery.Create(AItem.FilePath, key, AItem.GenerationId, AImage);
+  FLock.Enter();
+  try
+    if FShuttingDown or (FPending = nil) or (AItem.GenerationId <> FGenerationId) then
+      deliv.Free()
+    else
+      FPending.Add(deliv);
+  finally
+    FLock.Leave();
+  end;
+end;
+
+procedure TThumbnailService.PollDeliveries();
+var
+  batch: TList<TThumbnailDelivery>;
+  i: Int32;
+  d: TThumbnailDelivery;
+  bmp: TFtBitmap;
+begin
+  if FShuttingDown then Exit;
+
+  batch := nil;
+  FLock.Enter();
+  try
+    if (FPending <> nil) and (FPending.Count > 0) then
+    begin
+      batch := TList<TThumbnailDelivery>.Create();
+      for i := 0 to FPending.Count - 1 do
+        batch.Add(FPending[i]);
+      FPending.Clear();
+    end;
+  finally
+    FLock.Leave();
+  end;
+
+  if batch = nil then Exit;
+  try
+    for i := 0 to batch.Count - 1 do
+    begin
+      d := batch[i];
+      if not FShuttingDown and (d.GenerationId = FGenerationId) and (d.Image <> nil) then
+      begin
+        bmp := TFtBitmap.CreateFromBGRA(d.Image.PixelBuffer, d.Image.Width, d.Image.Height);
+        PutCachedBitmap(d.CacheKey, bmp);
+        NotifyListeners(d.FilePath, bmp);
+      end;
+    end;
+    batch.Clear();
+  finally
+    batch.Free();
+  end;
+end;
+
+function TThumbnailService.MakeCacheKey(const AFilePath: string; ATargetPixels: Int32; ASourceMTime: Int64): string;
 begin
   Result := Format('%s@%d@%d', [AFilePath, ATargetPixels, ASourceMTime]);
 end;
 
-function TThumbnailService.GetCachedBitmap(const AFilePath: string; ATargetPixels: Integer; ASourceMTime: Int64): TFtBitmap;
+function TThumbnailService.GetCachedBitmap(const AFilePath: string; ATargetPixels: Int32; ASourceMTime: Int64): TFtBitmap;
 var
   key: string;
-  idx, lruIdx: Integer;
+  lruIdx: Int32;
 begin
   Result := nil;
   key := MakeCacheKey(AFilePath, ATargetPixels, ASourceMTime);
 
   FLock.Enter();
   try
-    idx := FMemCache.IndexOf(key);
-    if idx >= 0 then
+    if FMemCache.TryGetValue(key, Result) then
     begin
-      Result := TFtBitmap(FMemCache.Objects[idx]);
-      // Update LRU position: move to tail
       lruIdx := FLruKeys.IndexOf(key);
       if lruIdx >= 0 then
       begin
@@ -294,27 +365,19 @@ begin
 end;
 
 procedure TThumbnailService.PutCachedBitmap(const AKey: string; ABitmap: TFtBitmap);
-var
-  idx: Integer;
 begin
   FLock.Enter();
   try
-    idx := FMemCache.IndexOf(AKey);
-    if idx >= 0 then
+    if FMemCache.ContainsKey(AKey) then
     begin
-      // Key already cached, free old bitmap if different
-      if FMemCache.Objects[idx] <> ABitmap then
-      begin
-        TFtBitmap(FMemCache.Objects[idx]).Free();
-        FMemCache.Objects[idx] := ABitmap;
-      end;
+      FMemCache[AKey] := ABitmap;
     end
     else
     begin
       if FMemCache.Count >= FMaxCacheCount then
         EvictOldest();
 
-      FMemCache.AddObject(AKey, ABitmap);
+      FMemCache.Add(AKey, ABitmap);
       FLruKeys.Add(AKey);
     end;
   finally
@@ -325,28 +388,18 @@ end;
 procedure TThumbnailService.EvictOldest();
 var
   oldKey: string;
-  idx: Integer;
-  oldBmp: TFtBitmap;
 begin
   if FLruKeys.Count = 0 then Exit;
   oldKey := FLruKeys[0];
   FLruKeys.Delete(0);
-
-  idx := FMemCache.IndexOf(oldKey);
-  if idx >= 0 then
-  begin
-    oldBmp := TFtBitmap(FMemCache.Objects[idx]);
-    FMemCache.Delete(idx);
-    if oldBmp <> nil then
-      oldBmp.Free();
-  end;
+  FMemCache.Remove(oldKey);
 end;
 
-procedure TThumbnailService.Enqueue(const AFilePath: string; ASourceMTime: Int64; ATargetPixels: Integer; ADarkMode: Boolean);
+procedure TThumbnailService.Enqueue(const AFilePath: string; ASourceMTime: Int64; ATargetPixels: Int32; ADarkMode: Boolean);
 var
   item: TThumbnailWorkItem;
   key: string;
-  i: Integer;
+  i: Int32;
 begin
   if FShuttingDown then Exit;
   if not TThumbnailGenerator.CanGenerate(AFilePath) then Exit;
@@ -355,20 +408,18 @@ begin
 
   FLock.Enter();
   try
-    // Check if already in memory
-    if FMemCache.IndexOf(key) >= 0 then Exit;
+    if FMemCache.ContainsKey(key) then Exit;
 
-    // Check if already queued
     for i := 0 to FQueue.Count - 1 do
     begin
-      item := TThumbnailWorkItem(FQueue[i]);
+      item := FQueue[i];
       if (item.FilePath = AFilePath) and (item.TargetPixels = ATargetPixels) and (item.MTime = ASourceMTime) then
         Exit;
     end;
 
     item := TThumbnailWorkItem.Create(AFilePath, ASourceMTime, ATargetPixels, ADarkMode, FGenerationId);
     FQueue.Add(item);
-    RTLEventSetEvent(FWorkEvent);
+    FWorkEvent.SetEvent();
   finally
     FLock.Leave();
   end;
@@ -379,9 +430,9 @@ begin
   Result := nil;
   FLock.Enter();
   try
-    while (FQueue.Count > 0) do
+    while FQueue.Count > 0 do
     begin
-      Result := TThumbnailWorkItem(FQueue[0]);
+      Result := FQueue[0];
       FQueue.Delete(0);
       if Result.GenerationId = FGenerationId then
         Exit
@@ -397,53 +448,36 @@ begin
 end;
 
 procedure TThumbnailService.CancelPending();
-var
-  i: Integer;
-  item: TThumbnailWorkItem;
 begin
   FLock.Enter();
   try
     Inc(FGenerationId);
-    for i := 0 to FQueue.Count - 1 do
-    begin
-      item := TThumbnailWorkItem(FQueue[i]);
-      item.Free();
-    end;
     FQueue.Clear();
+    if FPending <> nil then
+      FPending.Clear();
   finally
     FLock.Leave();
   end;
 end;
 
 procedure TThumbnailService.ClearCache();
-var
-  i: Integer;
-  bmp: TFtBitmap;
 begin
   FLock.Enter();
   try
-    for i := 0 to FMemCache.Count - 1 do
-    begin
-      bmp := TFtBitmap(FMemCache.Objects[i]);
-      if bmp <> nil then
-        bmp.Free();
-    end;
-    FMemCache.Clear();
-    FLruKeys.Clear();
+    if FMemCache <> nil then
+      FMemCache.Clear();
+    if FLruKeys <> nil then
+      FLruKeys.Clear();
   finally
     FLock.Leave();
   end;
 end;
 
 procedure TThumbnailService.RegisterListener(ACallback: TThumbnailReadyCallback);
-var
-  cbPtr: PCallbackMethod;
 begin
   FLock.Enter();
   try
-    New(cbPtr);
-    cbPtr^ := ACallback;
-    FListeners.Add(cbPtr);
+    FListeners.Add(TMethod(ACallback));
   finally
     FLock.Leave();
   end;
@@ -451,20 +485,17 @@ end;
 
 procedure TThumbnailService.UnregisterListener(ACallback: TThumbnailReadyCallback);
 var
-  i: Integer;
-  cbPtr: PCallbackMethod;
+  i: Int32;
+  target, cur: TMethod;
 begin
+  target := TMethod(ACallback);
   FLock.Enter();
   try
     for i := FListeners.Count - 1 downto 0 do
     begin
-      cbPtr := PCallbackMethod(FListeners[i]);
-      if (TMethod(cbPtr^).Code = TMethod(ACallback).Code) and
-         (TMethod(cbPtr^).Data = TMethod(ACallback).Data) then
-      begin
-        Dispose(cbPtr);
+      cur := FListeners[i];
+      if (cur.Code = target.Code) and (cur.Data = target.Data) then
         FListeners.Delete(i);
-      end;
     end;
   finally
     FLock.Leave();
@@ -473,20 +504,16 @@ end;
 
 procedure TThumbnailService.NotifyListeners(const AFilePath: string; ABitmap: TFtBitmap);
 var
-  i: Integer;
-  cbPtr: PCallbackMethod;
-  listenersCopy: array of TThumbnailReadyCallback;
-  count: Integer;
+  i, count: Int32;
+  listenersCopy: array of TMethod;
+  cb: TThumbnailReadyCallback;
 begin
   FLock.Enter();
   try
     count := FListeners.Count;
     SetLength(listenersCopy, count);
     for i := 0 to count - 1 do
-    begin
-      cbPtr := PCallbackMethod(FListeners[i]);
-      listenersCopy[i] := cbPtr^;
-    end;
+      listenersCopy[i] := FListeners[i];
   finally
     FLock.Leave();
   end;
@@ -494,7 +521,8 @@ begin
   for i := 0 to count - 1 do
   begin
     try
-      listenersCopy[i](AFilePath, ABitmap);
+      cb := TThumbnailReadyCallback(listenersCopy[i]);
+      cb(AFilePath, ABitmap);
     except
     end;
   end;

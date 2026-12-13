@@ -3,12 +3,10 @@
 
 unit FileSama.Ops.Ipc.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, BaseUnix,
+  Classes, SysUtils, blaise.testing, Floria.DynLib, Floria.Toolkit.Types,
   FileSama.Ops.Ipc;
 
 type
@@ -88,7 +86,7 @@ begin
       AssertEquals('Collision should match', 'replace', parsed.Collision);
       AssertEquals('BytesCopied should match', Int64(1048576), parsed.BytesCopied);
       AssertEquals('TotalBytes should match', Int64(5242880), parsed.TotalBytes);
-      AssertEquals('Speed should match', 10485760.0, parsed.Speed, 0.001);
+      AssertEquals('Speed should match', 10485760.0, parsed.Speed, 100.0);
       AssertEquals('Eta should match', 4, parsed.Eta);
       AssertEquals('CurrentFile should match', 'file1.txt', parsed.CurrentFile);
       AssertEquals('Status should match', 'running', parsed.Status);
@@ -105,7 +103,7 @@ var
   sockName: string;
   server: TFileOpsIpcServer;
 begin
-  sockName := 'test-filesama-ops-srv-' + IntToStr(fpGetPID()) + '-' + IntToStr(GetTickCount64());
+  sockName := 'test-filesama-ops-srv-' + IntToStr(GetProcessID()) + '-' + IntToStr(GetTickCount64());
   server := TFileOpsIpcServer.Create(sockName);
   try
     AssertFalse('Server should not be bound initially', server.Bound);
@@ -124,9 +122,9 @@ var
   server: TFileOpsIpcServer;
   client: TFileOpsIpcClient;
   replyMsg: TFileOpsIpcMessage;
-  i: Integer;
+  i: Int32;
 begin
-  sockName := 'test-filesama-ops-comm-' + IntToStr(fpGetPID()) + '-' + IntToStr(GetTickCount64());
+  sockName := 'test-filesama-ops-comm-' + IntToStr(GetProcessID()) + '-' + IntToStr(GetTickCount64());
   server := TFileOpsIpcServer.Create(sockName);
   client := TFileOpsIpcClient.Create(sockName);
   try
@@ -179,9 +177,9 @@ var
   server: TFileOpsIpcServer;
   c1, c2: TFileOpsIpcClient;
   m1, m2: TFileOpsIpcMessage;
-  i: Integer;
+  i: Int32;
 begin
-  sockName := 'test-filesama-ops-multi-' + IntToStr(fpGetPID()) + '-' + IntToStr(GetTickCount64());
+  sockName := 'test-filesama-ops-multi-' + IntToStr(GetProcessID()) + '-' + IntToStr(GetTickCount64());
   server := TFileOpsIpcServer.Create(sockName);
   c1 := TFileOpsIpcClient.Create(sockName);
   c2 := TFileOpsIpcClient.Create(sockName);

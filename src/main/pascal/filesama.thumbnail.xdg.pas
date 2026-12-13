@@ -3,12 +3,11 @@
 
 unit FileSama.Thumbnail.Xdg;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, md5, BaseUnix,
+  Classes, SysUtils, Streams, Security.Crypto, Floria.DynLib,
+  Floria.Blend,
   Floria.Image.Core,
   Floria.Hash.CRC,
   Floria.Hash.Adler,
@@ -18,11 +17,8 @@ uses
 type
   TThumbnailSize = (tsNormal, tsLarge);
 
-const
-  PNG_SIGNATURE: array[0..7] of Byte = ($89, $50, $4E, $47, $0D, $0A, $1A, $0A);
-
-function  ThumbnailSizeToPixels(ASize: TThumbnailSize): Integer;
-function  PixelsToThumbnailSize(APixels: Integer): TThumbnailSize;
+function  ThumbnailSizeToPixels(ASize: TThumbnailSize): Int32;
+function  PixelsToThumbnailSize(APixels: Int32): TThumbnailSize;
 
 function  GetXdgCacheHome(): string;
 function  GetThumbnailCacheDir(ASize: TThumbnailSize): string;
@@ -46,7 +42,12 @@ procedure SaveThumbnailPng(const ATargetPath: string; AImage: TFloriaImage;
 
 implementation
 
-function ThumbnailSizeToPixels(ASize: TThumbnailSize): Integer;
+const
+  PNG_SIG: array[0..7] of Byte = ($89, $50, $4E, $47, $0D, $0A, $1A, $0A);
+
+function c_getpid(): cint; external 'c' name 'getpid';
+
+function ThumbnailSizeToPixels(ASize: TThumbnailSize): Int32;
 begin
   case ASize of
     tsNormal: Result := 128;
@@ -54,7 +55,7 @@ begin
   end;
 end;
 
-function PixelsToThumbnailSize(APixels: Integer): TThumbnailSize;
+function PixelsToThumbnailSize(APixels: Int32): TThumbnailSize;
 begin
   if APixels <= 128 then
     Result := tsNormal
@@ -85,24 +86,28 @@ end;
 function CanonicalizeUri(const AFilePath: string): string;
 var
   canonical: string;
-  i: Integer;
-  c: Char;
+  i: Int32;
+  b: Byte;
 begin
   canonical := ExpandFileName(AFilePath);
   Result := 'file://';
-  for i := 1 to Length(canonical) do
+  for i := 0 to Length(canonical) - 1 do
   begin
-    c := canonical[i];
-    if c in ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~', '/'] then
-      Result := Result + c
+    b := Byte(canonical[i]);
+    if ((b >= Ord('A')) and (b <= Ord('Z'))) or
+       ((b >= Ord('a')) and (b <= Ord('z'))) or
+       ((b >= Ord('0')) and (b <= Ord('9'))) or
+       (b = Ord('-')) or (b = Ord('_')) or (b = Ord('.')) or
+       (b = Ord('~')) or (b = Ord('/')) then
+      Result := Result + Chr(b)
     else
-      Result := Result + '%' + IntToHex(Ord(c), 2);
+      Result := Result + '%' + IntToHex(Int64(b), 2);
   end;
 end;
 
 function CalculateUriMd5(const AUri: string): string;
 begin
-  Result := LowerCase(MD5Print(MD5String(AUri)));
+  Result := Md5Hex(AUri);
 end;
 
 function GetThumbnailPath(const AFilePath: string; ASize: TThumbnailSize): string;
@@ -123,70 +128,91 @@ begin
   Result := GetThumbnailFailDir() + '/' + hashStr + '.png';
 end;
 
+function ChunkTypeEquals(const ATag: array of Byte; const S: string): Boolean;
+begin
+  Result := (Length(S) = 4) and
+            (ATag[0] = Byte(S[0])) and (ATag[1] = Byte(S[1])) and
+            (ATag[2] = Byte(S[2])) and (ATag[3] = Byte(S[3]));
+end;
+
+function BytesToAsciiString(const ABuf: TBytes; AStart, ACount: Int32): string;
+var
+  i: Int32;
+begin
+  Result := '';
+  for i := 0 to ACount - 1 do
+    Result := Result + Chr(ABuf[AStart + i]);
+end;
+
 function ReadPngThumbnailMTime(const APngPath: string): Int64;
 var
-  FS: TFileStream;
+  FS: TFileInputStream;
   sig: array[0..7] of Byte;
-  chunkLenBE, chunkLen: Cardinal;
-  chunkType: array[0..3] of AnsiChar;
-  chunkTypeStr: AnsiString;
-  dataBuf: AnsiString;
-  nullPos: Integer;
-  keyStr, valStr: AnsiString;
+  chunkLenBE, chunkLen: UInt32;
+  chunkType: array[0..3] of Byte;
+  dataBuf: TBytes;
+  nullPos, i: Int32;
+  keyStr, valStr: string;
   crcBytes: array[0..3] of Byte;
+  totalSize: Int64;
 begin
   Result := -1;
   if not FileExists(APngPath) then Exit;
 
   try
-    FS := TFileStream.Create(APngPath, fmOpenRead or fmShareDenyNone);
+    FS := TFileInputStream.Create(APngPath);
     try
-      if FS.Size < 33 then Exit;
-      if FS.Read(sig[0], 8) <> 8 then Exit;
-      if not CompareMem(@sig[0], @PNG_SIGNATURE[0], 8) then Exit;
+      totalSize := FloriaStreamGetSize(FS);
+      if totalSize < 33 then Exit;
+      if not FloriaStreamReadExact(FS, @sig[0], 8) then Exit;
+      if not FloriaCompareMem(@sig[0], @PNG_SIG[0], 8) then Exit;
 
-      while FS.Position < FS.Size do
+      while FloriaStreamGetPos(FS) < totalSize do
       begin
-        if FS.Read(chunkLenBE, 4) <> 4 then Break;
+        if not FloriaStreamReadExact(FS, @chunkLenBE, 4) then Break;
         chunkLen := BEtoN(chunkLenBE);
-        if FS.Read(chunkType[0], 4) <> 4 then Break;
-        SetString(chunkTypeStr, PAnsiChar(@chunkType[0]), 4);
+        if not FloriaStreamReadExact(FS, @chunkType[0], 4) then Break;
 
-        if chunkTypeStr = 'tEXt' then
+        if ChunkTypeEquals(chunkType, 'tEXt') then
         begin
           if (chunkLen > 0) and (chunkLen < 65536) then
           begin
-            SetLength(dataBuf, chunkLen);
-            if FS.Read(dataBuf[1], chunkLen) = Integer(chunkLen) then
+            SetLength(dataBuf, Int32(chunkLen));
+            if FloriaStreamReadExact(FS, @dataBuf[0], Int32(chunkLen)) then
             begin
-              nullPos := Pos(#0, dataBuf);
-              if nullPos > 1 then
+              nullPos := -1;
+              for i := 0 to Int32(chunkLen) - 1 do
               begin
-                keyStr := Copy(dataBuf, 1, nullPos - 1);
-                valStr := Copy(dataBuf, nullPos + 1, MaxInt);
+                if dataBuf[i] = 0 then
+                begin
+                  nullPos := i;
+                  Break;
+                end;
+              end;
+              if nullPos > 0 then
+              begin
+                keyStr := BytesToAsciiString(dataBuf, 0, nullPos);
+                valStr := BytesToAsciiString(dataBuf, nullPos + 1, Int32(chunkLen) - nullPos - 1);
                 if keyStr = 'Thumb::MTime' then
                 begin
-                  Result := StrToInt64Def(string(valStr), -1);
+                  Result := StrToInt64Def(valStr, -1);
                   Exit;
                 end;
               end;
             end;
           end
           else
-            FS.Seek(chunkLen, soCurrent);
+            FloriaStreamSeekRel(FS, Int64(chunkLen));
 
-          FS.Read(crcBytes[0], 4);
+          FloriaStreamReadExact(FS, @crcBytes[0], 4);
         end
-        else if (chunkTypeStr = 'IEND') then
+        else if ChunkTypeEquals(chunkType, 'IEND') then
           Break
         else
-        begin
-          // Skip chunk data and CRC
-          FS.Seek(chunkLen + 4, soCurrent);
-        end;
+          FloriaStreamSeekRel(FS, Int64(chunkLen) + 4);
       end;
     finally
-      FS.Free();
+      FS.Close();
     end;
   except
     Result := -1;
@@ -250,50 +276,60 @@ begin
     DeleteFile(failPath);
 end;
 
-procedure WriteChunk(AStream: TStream; const AType: AnsiString; const AData: Pointer; const ALength: Cardinal);
+procedure WriteChunk(AStream: TOutputStream; const AType: string; const AData: Pointer; const ALength: UInt32);
 var
-  LenBE, CRCVal: Cardinal;
+  LenBE, CRCVal: UInt32;
   TypeBytes: array[0..3] of Byte;
 begin
   LenBE := NtoBE(ALength);
-  AStream.WriteBuffer(LenBE, 4);
+  FloriaStreamWriteBuffer(AStream, @LenBE, 4);
 
-  TypeBytes[0] := Ord(AType[1]);
-  TypeBytes[1] := Ord(AType[2]);
-  TypeBytes[2] := Ord(AType[3]);
-  TypeBytes[3] := Ord(AType[4]);
-  AStream.WriteBuffer(TypeBytes[0], 4);
+  TypeBytes[0] := Byte(AType[0]);
+  TypeBytes[1] := Byte(AType[1]);
+  TypeBytes[2] := Byte(AType[2]);
+  TypeBytes[3] := Byte(AType[3]);
+  FloriaStreamWriteBuffer(AStream, @TypeBytes[0], 4);
 
   CRCVal := UpdateCRC32(0, @TypeBytes[0], 4);
   if ALength > 0 then
   begin
-    AStream.WriteBuffer(AData^, ALength);
+    FloriaStreamWriteBuffer(AStream, AData, Int32(ALength));
     CRCVal := UpdateCRC32(CRCVal, AData, ALength);
   end;
 
   CRCVal := NtoBE(CRCVal);
-  AStream.WriteBuffer(CRCVal, 4);
+  FloriaStreamWriteBuffer(AStream, @CRCVal, 4);
 end;
 
-procedure WriteTextChunk(AStream: TStream; const AKey, AValue: AnsiString);
+procedure WriteTextChunk(AStream: TOutputStream; const AKey, AValue: string);
 var
-  payload: AnsiString;
+  buf: TBytes;
+  kLen, vLen, i: Int32;
 begin
-  payload := AKey + #0 + AValue;
-  WriteChunk(AStream, 'tEXt', PAnsiChar(payload), Length(payload));
+  kLen := Length(AKey);
+  vLen := Length(AValue);
+  SetLength(buf, kLen + 1 + vLen);
+  for i := 0 to kLen - 1 do
+    buf[i] := Byte(AKey[i]);
+  buf[kLen] := 0;
+  for i := 0 to vLen - 1 do
+    buf[kLen + 1 + i] := Byte(AValue[i]);
+  WriteChunk(AStream, 'tEXt', @buf[0], UInt32(Length(buf)));
 end;
 
 procedure SaveThumbnailPng(const ATargetPath: string; AImage: TFloriaImage;
                            const ASourceUri: string; ASourceMTime: Int64);
+type
+  PUInt32 = ^UInt32;
 var
-  FS: TFileStream;
+  FS: TFileOutputStream;
   tmpPath: string;
   targetDir: string;
-  W, H: Integer;
+  W, H: Int32;
   IHDRData: array[0..12] of Byte;
-  RawScanlines: TMemoryStream;
+  RawScanlines: TMemoryOutputStream;
   FilterByte: Byte;
-  Y, X: Integer;
+  Y, X: Int32;
   row: PBgraPixel;
   PixelRGBA: array[0..3] of Byte;
   IDATData: TBytes;
@@ -304,18 +340,18 @@ begin
   if not DirectoryExists(targetDir) then
     ForceDirectories(targetDir);
 
-  tmpPath := ATargetPath + '.tmp.' + IntToStr(GetProcessID());
-  FS := TFileStream.Create(tmpPath, fmCreate);
+  tmpPath := ATargetPath + '.tmp.' + IntToStr(c_getpid());
+  FS := TFileOutputStream.Create(tmpPath, fmCreate);
   try
     W := AImage.Width;
     H := AImage.Height;
 
     // 1. Write PNG Signature
-    FS.WriteBuffer(PNG_SIGNATURE[0], 8);
+    FloriaStreamWriteBuffer(FS, @PNG_SIG[0], 8);
 
     // 2. Write IHDR Chunk
-    PInteger(@IHDRData[0])^ := NtoBE(Cardinal(W));
-    PInteger(@IHDRData[4])^ := NtoBE(Cardinal(H));
+    PUInt32(@IHDRData[0])^ := NtoBE(UInt32(W));
+    PUInt32(@IHDRData[4])^ := NtoBE(UInt32(H));
     IHDRData[8] := 8;  // 8-bit depth
     IHDRData[9] := 6;  // ColorType 6 (RGBA)
     IHDRData[10] := 0; // Compression (Deflate)
@@ -324,31 +360,32 @@ begin
     WriteChunk(FS, 'IHDR', @IHDRData[0], 13);
 
     // 3. Write XDG Thumb Metadata Text Chunks
-    WriteTextChunk(FS, 'Thumb::URI', AnsiString(ASourceUri));
-    WriteTextChunk(FS, 'Thumb::MTime', AnsiString(IntToStr(ASourceMTime)));
+    WriteTextChunk(FS, 'Thumb::URI', ASourceUri);
+    WriteTextChunk(FS, 'Thumb::MTime', IntToStr(ASourceMTime));
     WriteTextChunk(FS, 'Software', 'Filesama');
 
     // 4. Compress Scanlines into IDAT Chunk
-    RawScanlines := TMemoryStream.Create();
+    RawScanlines := TMemoryOutputStream.Create();
     try
       FilterByte := 0; // None
       for Y := 0 to H - 1 do
       begin
-        RawScanlines.WriteBuffer(FilterByte, 1);
+        RawScanlines.Write(@FilterByte, 1);
         row := PBgraPixel(AImage.Scanline[Y]);
         for X := 0 to W - 1 do
         begin
-          PixelRGBA[0] := row[X].R;
-          PixelRGBA[1] := row[X].G;
-          PixelRGBA[2] := row[X].B;
-          PixelRGBA[3] := row[X].A;
-          RawScanlines.WriteBuffer(PixelRGBA[0], 4);
+          PixelRGBA[0] := row^.R;
+          PixelRGBA[1] := row^.G;
+          PixelRGBA[2] := row^.B;
+          PixelRGBA[3] := row^.A;
+          RawScanlines.Write(@PixelRGBA[0], 4);
+          Inc(row);
         end;
       end;
 
-      IDATData := ZlibCompress(RawScanlines.Memory, RawScanlines.Size, fclDefault);
+      IDATData := ZlibCompress(RawScanlines.FBuf, RawScanlines.FSize, fclDefault);
       if Length(IDATData) > 0 then
-        WriteChunk(FS, 'IDAT', @IDATData[0], Length(IDATData));
+        WriteChunk(FS, 'IDAT', @IDATData[0], UInt32(Length(IDATData)));
     finally
       RawScanlines.Free();
     end;
@@ -356,7 +393,7 @@ begin
     // 5. Write IEND Chunk
     WriteChunk(FS, 'IEND', nil, 0);
   finally
-    FS.Free();
+    FS.Close();
   end;
 
   // Atomically rename tmp file to destination target

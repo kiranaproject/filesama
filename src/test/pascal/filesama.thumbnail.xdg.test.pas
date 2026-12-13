@@ -3,12 +3,10 @@
 
 unit FileSama.Thumbnail.Xdg.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, StrUtils, blaise.testing,
   Floria.Image.Core,
   FileSama.Thumbnail.Xdg;
 
@@ -31,7 +29,7 @@ implementation
 procedure TThumbnailXdgTest.SetUp();
 begin
   FTestDir := '/tmp/filesama_xdg_test_' + IntToStr(GetProcessID());
-  CreateDir(FTestDir);
+  ForceDirectories(FTestDir);
 end;
 
 procedure TThumbnailXdgTest.TearDown();
@@ -65,14 +63,14 @@ begin
   pathLarge := GetThumbnailPath('/tmp/test.png', tsLarge);
   pathFail := GetThumbnailFailPath('/tmp/test.png');
 
-  AssertTrue('Normal path contains thumbnails/normal', Pos('/thumbnails/normal/', pathNormal) > 0);
-  AssertTrue('Normal path ends with .png', Copy(pathNormal, Length(pathNormal) - 3, 4) = '.png');
+  AssertTrue('Normal path contains thumbnails/normal', Pos('/thumbnails/normal/', pathNormal) >= 0);
+  AssertTrue('Normal path ends with .png', EndsStr('.png', pathNormal));
 
-  AssertTrue('Large path contains thumbnails/large', Pos('/thumbnails/large/', pathLarge) > 0);
-  AssertTrue('Large path ends with .png', Copy(pathLarge, Length(pathLarge) - 3, 4) = '.png');
+  AssertTrue('Large path contains thumbnails/large', Pos('/thumbnails/large/', pathLarge) >= 0);
+  AssertTrue('Large path ends with .png', EndsStr('.png', pathLarge));
 
-  AssertTrue('Fail path contains thumbnails/fail', Pos('/thumbnails/fail/', pathFail) > 0);
-  AssertTrue('Fail path ends with .png', Copy(pathFail, Length(pathFail) - 3, 4) = '.png');
+  AssertTrue('Fail path contains thumbnails/fail', Pos('/thumbnails/fail/', pathFail) >= 0);
+  AssertTrue('Fail path ends with .png', EndsStr('.png', pathFail));
 end;
 
 procedure TThumbnailXdgTest.TestSaveThumbnailPngAndMetadataParsing();

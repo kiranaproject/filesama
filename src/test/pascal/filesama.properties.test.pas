@@ -3,12 +3,10 @@
 
 unit FileSama.Properties.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, BaseUnix, fpcunit, testregistry,
+  Classes, SysUtils, IO.Files, blaise.testing,
   Floria.Toolkit,
   FileSama.Model, FileSama.Properties, FileSama.Properties.Thread, FileSama.Mime;
 
@@ -45,19 +43,14 @@ begin
   end;
 
   FTestDir := '/tmp/filesama_prop_test_' + IntToStr(GetProcessID());
-  CreateDir(FTestDir);
-  CreateDir(FTestDir + '/subfolder');
+  ForceDirectories(FTestDir);
+  ForceDirectories(FTestDir + '/subfolder');
 
   FTestFile := FTestDir + '/sample_doc.txt';
-  with TFileStream.Create(FTestFile, fmCreate) do
-  try
-    WriteBuffer('Antigravity Floria Test Content', 31);
-  finally
-    Free();
-  end;
+  WriteFile(FTestFile, 'Antigravity Floria Test Content');
 
   // Set known permissions: 0644 (rw-r--r--)
-  fpChmod(PChar(FTestFile), &0644);
+  SetPermissions(FTestFile, $1A4);
 
   FModel := TDirectoryModel.Create();
   FModel.ScanDirectory(FTestDir);
@@ -66,7 +59,10 @@ end;
 procedure TFilePropertiesDialogTest.TearDown();
 begin
   if FModel <> nil then
-    FreeAndNil(FModel);
+  begin
+    FModel.Free();
+    FModel := nil;
+  end;
 
   DeleteFile(FTestFile);
   RemoveDir(FTestDir + '/subfolder');
@@ -77,7 +73,7 @@ procedure TFilePropertiesDialogTest.TestPropertiesDialogCreationFromFileItem();
 var
   item: TFileItem;
   dlg: TFilePropertiesDialog;
-  i: Integer;
+  i: Int32;
 begin
   item := nil;
   for i := 0 to FModel.Count - 1 do
@@ -90,7 +86,7 @@ begin
   end;
   AssertNotNull('Test file item must be found in directory model', item);
 
-  dlg := TFilePropertiesDialog.Create(item);
+  dlg := TFilePropertiesDialog.CreateForItem(item);
   try
     AssertNotNull('Dialog instance must be created', dlg);
     AssertNotNull('Notebook must be resolved from FTML', dlg.Notebook);
@@ -116,13 +112,13 @@ begin
 
     AssertEquals('txtName should display file name', 'sample_doc.txt', dlg.TxtName.Text);
     AssertEquals('lblPath should display parent folder', ExtractFilePath(FTestFile), dlg.LblPath.Text);
-    AssertTrue('lblSize should include 31 bytes', Pos('31 bytes', dlg.LblSize.Text) > 0);
+    AssertTrue('lblSize should include 31 bytes', Pos('31 bytes', dlg.LblSize.Text) >= 0);
     AssertEquals('txtOctalMode should display 0644', '0644', dlg.TxtOctalMode.Text);
     AssertEquals('Owner access should be Read and write (index 0)', 0, dlg.CmbOwnerAccess.SelectedIndex);
     AssertEquals('Group access should be Read-only (index 1)', 1, dlg.CmbGroupAccess.SelectedIndex);
     AssertEquals('Others access should be Read-only (index 1)', 1, dlg.CmbOthersAccess.SelectedIndex);
     AssertFalse('chkExecutable should not be checked for 0644', dlg.ChkExecutable.Checked);
-    AssertTrue('Title should contain file name', Pos('sample_doc.txt', dlg.Title) > 0);
+    AssertTrue('Title should contain file name', Pos('sample_doc.txt', dlg.Title) >= 0);
   finally
     dlg.Free();
   end;
@@ -141,7 +137,7 @@ begin
     AssertNotNull('lblFreeSpace must be resolved', dlg.LblFreeSpace);
     AssertNotNull('btnApplyEnclosed must be resolved', dlg.BtnApplyEnclosed);
 
-    AssertTrue('lblType should indicate folder', Pos('Folder', dlg.LblType.Text) > 0);
+    AssertTrue('lblType should indicate folder', Pos('Folder', dlg.LblType.Text) >= 0);
     AssertTrue('lblFreeSpace should not be empty', dlg.LblFreeSpace.Text <> '');
     AssertEquals('lblPath should match test directory parent', ExtractFilePath(FTestDir), dlg.LblPath.Text);
   finally
@@ -156,12 +152,7 @@ var
   f2Path: string;
 begin
   f2Path := FTestDir + '/second_file.txt';
-  with TFileStream.Create(f2Path, fmCreate) do
-  try
-    WriteBuffer('Second file content', 19);
-  finally
-    Free();
-  end;
+  WriteFile(f2Path, 'Second file content');
 
   try
     FModel.ScanDirectory(FTestDir);
@@ -169,13 +160,13 @@ begin
     items[0] := FModel.Items[0];
     items[1] := FModel.Items[1];
 
-    dlg := TFilePropertiesDialog.Create(items);
+    dlg := TFilePropertiesDialog.CreateForItems(items);
     try
       AssertNotNull('Multi-selection dialog must be created', dlg);
       AssertEquals('txtName should show 2 items selected', '2 items selected', dlg.TxtName.Text);
       AssertFalse('txtName should be disabled in multi-selection', dlg.TxtName.Enabled);
-      AssertTrue('lblType should show 2 items', Pos('2 items', dlg.LblType.Text) > 0);
-      AssertTrue('Title should show 2 items', Pos('2 Items', dlg.Title) > 0);
+      AssertTrue('lblType should show 2 items', Pos('2 items', dlg.LblType.Text) >= 0);
+      AssertTrue('Title should show 2 items', Pos('2 Items', dlg.Title) >= 0);
     finally
       dlg.Free();
     end;
@@ -187,14 +178,14 @@ end;
 procedure TFilePropertiesDialogTest.TestOctalAndAccessDropdownSync();
 begin
   // Test conversion functions
-  AssertEquals('Octal 0755 string', '0755', OctalFromMode(&0755));
-  AssertEquals('Octal 0644 string', '0644', OctalFromMode(&0644));
-  AssertEquals('Octal 0700 string', '0700', OctalFromMode(&0700));
+  AssertEquals('Octal 0755 string', '0755', OctalFromMode($1ED));
+  AssertEquals('Octal 0644 string', '0644', OctalFromMode($1A4));
+  AssertEquals('Octal 0700 string', '0700', OctalFromMode($1C0));
 
-  AssertEquals('ModeFromOctal 0755', &0755, ModeFromOctal('0755', 0));
-  AssertEquals('ModeFromOctal 644 (3-digit)', &0644, ModeFromOctal('644', 0));
-  AssertEquals('ModeFromOctal invalid fallback', &0644, ModeFromOctal('invalid', &0644));
-  AssertEquals('ModeFromOctal 999 fallback', &0644, ModeFromOctal('999', &0644));
+  AssertEquals('ModeFromOctal 0755', Int32($1ED), Int32(ModeFromOctal('0755', 0)));
+  AssertEquals('ModeFromOctal 644 (3-digit)', Int32($1A4), Int32(ModeFromOctal('644', 0)));
+  AssertEquals('ModeFromOctal invalid fallback', Int32($1A4), Int32(ModeFromOctal('invalid', $1A4)));
+  AssertEquals('ModeFromOctal 999 fallback', Int32($1A4), Int32(ModeFromOctal('999', $1A4)));
 
   // Test FormatFileSize helper
   AssertEquals('FormatFileSize 0', '0 B', FormatFileSize(0));
@@ -226,7 +217,6 @@ var
   treeDir, sub1, sub2: string;
   acc: TSizeProgressAccumulator;
   th: TDirectorySizeThread;
-  fs: TFileStream;
 begin
   treeDir := '/tmp/filesama_tree_' + IntToStr(GetProcessID());
   sub1 := treeDir + '/sub1';
@@ -234,28 +224,13 @@ begin
   ForceDirectories(sub2);
 
   // file1: 10 bytes
-  fs := TFileStream.Create(treeDir + '/file1.bin', fmCreate);
-  try
-    fs.WriteBuffer('1234567890', 10);
-  finally
-    fs.Free();
-  end;
+  WriteFile(treeDir + '/file1.bin', '1234567890');
 
   // file2: 20 bytes
-  fs := TFileStream.Create(sub1 + '/file2.bin', fmCreate);
-  try
-    fs.WriteBuffer('12345678901234567890', 20);
-  finally
-    fs.Free();
-  end;
+  WriteFile(sub1 + '/file2.bin', '12345678901234567890');
 
   // file3: 30 bytes
-  fs := TFileStream.Create(sub2 + '/file3.bin', fmCreate);
-  try
-    fs.WriteBuffer('123456789012345678901234567890', 30);
-  finally
-    fs.Free();
-  end;
+  WriteFile(sub2 + '/file3.bin', '123456789012345678901234567890');
 
   acc := TSizeProgressAccumulator.Create();
   try
@@ -268,9 +243,9 @@ begin
     try
       th.WaitFor();
       AssertTrue('Thread must mark finished', th.IsFinished);
-      AssertEquals('Total bytes must be 60', 60, th.TotalBytes);
-      AssertEquals('File count must be 3', 3, th.FileCount);
-      AssertEquals('Directory count must be 2', 2, th.DirCount);
+      AssertEquals('Total bytes must be 60', Int64(60), th.TotalBytes);
+      AssertEquals('File count must be 3', Int64(3), th.FileCount);
+      AssertEquals('Directory count must be 2', Int64(2), th.DirCount);
     finally
       th.Free();
     end;
@@ -321,7 +296,7 @@ begin
     AssertEquals('App exec parsed', 'testedit %f', app.Exec);
     AssertEquals('App icon parsed', 'accessories-text-editor', app.Icon);
     AssertEquals('App comment parsed', 'Mock Editor for testing', app.Comment);
-    AssertTrue('MimeTypes contains text/plain', Pos('text/plain', app.MimeTypes) > 0);
+    AssertTrue('MimeTypes contains text/plain', Pos('text/plain', app.MimeTypes) >= 0);
   finally
     lines.Free();
     DeleteFile(mockDesktopPath);
@@ -332,21 +307,15 @@ procedure TFilePropertiesDialogTest.TestPermissionApplyAndRename();
 var
   testFilePath, newFilePath: string;
   dlg: TFilePropertiesDialog;
-  st: stat;
 begin
   testFilePath := FTestDir + '/perm_test.txt';
-  with TFileStream.Create(testFilePath, fmCreate) do
-  try
-    WriteBuffer('test apply', 10);
-  finally
-    Free();
-  end;
-  fpChmod(PChar(testFilePath), &0644);
+  WriteFile(testFilePath, 'test apply');
+  SetPermissions(testFilePath, $1A4);
 
   dlg := TFilePropertiesDialog.Create(testFilePath);
   try
     // Change permissions to 0755
-    dlg.StagedMode := &0755;
+    dlg.StagedMode := $1ED;
     if dlg.TxtOctalMode <> nil then
       dlg.TxtOctalMode.Text := '0755';
 
@@ -363,9 +332,7 @@ begin
     AssertTrue('New file path must exist after rename', FileExists(newFilePath));
 
     // Check permissions of renamed file
-    FillChar(st, SizeOf(st), 0);
-    fpStat(PChar(newFilePath), st);
-    AssertEquals('Permissions must match staged mode 0755', &0755, st.st_mode and 511);
+    AssertEquals('Permissions must match staged mode 0755', Int32($1ED), GetPermissions(newFilePath) and 511);
   finally
     dlg.Free();
     DeleteFile(FTestDir + '/perm_test_renamed.txt');
@@ -413,7 +380,7 @@ procedure TFilePropertiesDialogTest.TestPropertiesDialogCenterOnWindow();
 var
   parentWin: TFtWindow;
   dlg: TFilePropertiesDialog;
-  dlgX, dlgY: Integer;
+  dlgX, dlgY: Int32;
 begin
   parentWin := TFtWindow.Create(800, 600, 'ParentWin');
   try

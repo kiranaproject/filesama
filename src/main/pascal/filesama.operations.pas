@@ -3,14 +3,13 @@
 
 unit FileSama.Operations;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, StrUtils, BaseUnix, ctypes,
-  Floria.Toolkit, Floria.Toolkit.FTML,
-  FileSama.Ops.Ipc, FileSama.Ops.Engine, FileSama.Styles;
+  Classes, SysUtils, StrUtils, Math, Generics.Collections,
+  Floria.DynLib, Floria.Toolkit, Floria.Toolkit.Types, Floria.Toolkit.Canvas,
+  Floria.Toolkit.FTML,
+  FileSama.Res, FileSama.Ops.Ipc, FileSama.Ops.Engine, FileSama.Styles;
 
 type
   TFileOperationsDialog = class;
@@ -18,56 +17,56 @@ type
   { TFileOpsNotificationHelper — FreeDesktop desktop notification dispatcher }
   TFileOpsNotificationHelper = class
   public
-    class procedure SendNotification(const ATitle, ABody: string; const AIcon: string = 'system-file-manager');
+    static procedure SendNotification(const ATitle, ABody: string; const AIcon: string = 'system-file-manager');
   end;
 
   { TFileOperationsDialog — declarative FTML dialog showing consolidated progress }
   TFileOperationsDialog = class(TFtFTMLForm)
   private
-    FImgHeaderIcon         : TFtImage;
-    FLblHeaderTitle        : TFtLabel;
+    FImgHeaderIcon          : TFtImage;
+    FLblHeaderTitle         : TFtLabel;
 
-    FCardPrimary           : TFtContainer;
-    FLblPrimaryTitle       : TFtLabel;
-    FLblPrimaryPercent     : TFtLabel;
-    FLblPrimaryCurrentFile : TFtLabel;
-    FPbPrimary             : TFtProgressBar;
-    FLblPrimaryStats       : TFtLabel;
-    FBtnPrimaryPause       : TFtButton;
-    FBtnPrimaryCancel      : TFtButton;
+    FCardPrimary            : TFtContainer;
+    FLblPrimaryTitle        : TFtLabel;
+    FLblPrimaryPercent      : TFtLabel;
+    FLblPrimaryCurrentFile  : TFtLabel;
+    FPbPrimary              : TFtProgressBar;
+    FLblPrimaryStats        : TFtLabel;
+    FBtnPrimaryPause        : TFtButton;
+    FBtnPrimaryCancel       : TFtButton;
 
-    FCardSecondary         : TFtContainer;
-    FLblSecondaryTitle     : TFtLabel;
-    FLblSecondaryPercent   : TFtLabel;
+    FCardSecondary          : TFtContainer;
+    FLblSecondaryTitle      : TFtLabel;
+    FLblSecondaryPercent    : TFtLabel;
     FLblSecondaryCurrentFile: TFtLabel;
-    FPbSecondary           : TFtProgressBar;
-    FLblSecondaryStats     : TFtLabel;
-    FBtnSecondaryPause     : TFtButton;
-    FBtnSecondaryCancel    : TFtButton;
+    FPbSecondary            : TFtProgressBar;
+    FLblSecondaryStats      : TFtLabel;
+    FBtnSecondaryPause      : TFtButton;
+    FBtnSecondaryCancel     : TFtButton;
 
-    FCardConflict          : TFtContainer;
-    FLblConflictTitle      : TFtLabel;
-    FLblConflictDetail     : TFtLabel;
-    FBtnConflictReplace    : TFtButton;
-    FBtnConflictSkip       : TFtButton;
-    FBtnConflictRename     : TFtButton;
-    FChkConflictApplyAll   : TFtCheckBox;
+    FCardConflict           : TFtContainer;
+    FLblConflictTitle       : TFtLabel;
+    FLblConflictDetail      : TFtLabel;
+    FBtnConflictReplace     : TFtButton;
+    FBtnConflictSkip        : TFtButton;
+    FBtnConflictRename      : TFtButton;
+    FChkConflictApplyAll    : TFtCheckBox;
 
-    FCardDetails           : TFtContainer;
-    FAreaSpeedGraph        : TFtDrawingArea;
+    FCardDetails            : TFtContainer;
+    FAreaSpeedGraph         : TFtDrawingArea;
     FLblMetricRemainingBytes: TFtLabel;
     FLblMetricRemainingItems: TFtLabel;
-    FLblMetricSpeedAverage : TFtLabel;
-    FLblMetricElapsedTime  : TFtLabel;
-    FBtnDetailsToggle      : TFtButton;
-    FDetailsExpanded       : Boolean;
+    FLblMetricSpeedAverage  : TFtLabel;
+    FLblMetricElapsedTime   : TFtLabel;
+    FBtnDetailsToggle       : TFtButton;
+    FDetailsExpanded        : Boolean;
 
-    FLblOverallSummary     : TFtLabel;
-    FBtnCloseAll           : TFtButton;
+    FLblOverallSummary      : TFtLabel;
+    FBtnCloseAll            : TFtButton;
 
-    FPrimaryTask           : TFileOperationTask;
-    FSecondaryTask         : TFileOperationTask;
-    FConflictTask          : TFileOperationTask;
+    FPrimaryTask            : TFileOperationTask;
+    FSecondaryTask          : TFileOperationTask;
+    FConflictTask           : TFileOperationTask;
 
     procedure ResolveControls();
     procedure HandlePrimaryPause(Sender: TObject);
@@ -82,10 +81,11 @@ type
     procedure AdjustWindowDimensions();
   public
     constructor Create(AParentWindow: TFtWindow = nil); reintroduce;
+    procedure AfterConstruction(); override;
     destructor Destroy(); override;
 
     procedure CenterOnScreen();
-    procedure UpdateFromTasks(ATasks: TFPList);
+    procedure UpdateFromTasks(ATasks: TList<TFileOperationTask>);
     procedure HandleToggleDetails(Sender: TObject);
 
     property CardPrimary: TFtContainer read FCardPrimary;
@@ -102,9 +102,9 @@ type
   private
     FServer         : TFileOpsIpcServer;
     FDialog         : TFileOperationsDialog;
-    FTasks          : TFPList; // list of TFileOperationTask
-    FCompletedCount : Integer;
-    FIdleTicks      : Integer;
+    FTasks          : TList<TFileOperationTask>;
+    FCompletedCount : Int32;
+    FIdleTicks      : Int32;
     FRunning        : Boolean;
 
     procedure HandleIpcMessage(Sender: TObject; AClientFd: cint; AMsg: TFileOpsIpcMessage);
@@ -128,7 +128,7 @@ type
 
     property Server: TFileOpsIpcServer read FServer;
     property Dialog: TFileOperationsDialog read FDialog;
-    property Tasks: TFPList read FTasks;
+    property Tasks: TList<TFileOperationTask> read FTasks;
     property Running: Boolean read FRunning;
   end;
 
@@ -136,7 +136,7 @@ function GetSharedOperationsManager(): TFileOperationsManager;
 
 implementation
 
-function libc_system(cmd: PChar): cint; cdecl; external 'c' name 'system';
+function libc_system(cmd: PChar): cint; external 'c' name 'system';
 
 var
   GSharedManager: TFileOperationsManager = nil;
@@ -155,13 +155,13 @@ end;
 
 { TFileOpsNotificationHelper }
 
-class procedure TFileOpsNotificationHelper.SendNotification(const ATitle, ABody: string;
+static procedure TFileOpsNotificationHelper.SendNotification(const ATitle, ABody: string;
   const AIcon: string = 'system-file-manager');
 var
   tEsc, bEsc, cmd: string;
 begin
-  tEsc := StringReplace(ATitle, '"', '\"', [rfReplaceAll]);
-  bEsc := StringReplace(ABody, '"', '\"', [rfReplaceAll]);
+  tEsc := ReplaceAll(ATitle, '"', '\"');
+  bEsc := ReplaceAll(ABody, '"', '\"');
   cmd := Format('notify-send -a "Filesama" -i "%s" "%s" "%s" >/dev/null 2>&1 &',
                 [AIcon, tEsc, bEsc]);
   libc_system(PChar(cmd));
@@ -185,19 +185,26 @@ begin
   FLblMetricElapsedTime := nil;
   FBtnDetailsToggle := nil;
   FDetailsExpanded := False;
+end;
 
+procedure TFileOperationsDialog.AfterConstruction();
+begin
+  inherited AfterConstruction();
   ResolveControls();
   CenterOnScreen();
 end;
 
 destructor TFileOperationsDialog.Destroy();
 begin
+  FPrimaryTask := nil;
+  FSecondaryTask := nil;
+  FConflictTask := nil;
   inherited Destroy();
 end;
 
 procedure TFileOperationsDialog.CenterOnScreen();
 var
-  screenW, screenH, posX, posY: Integer;
+  screenW, screenH, posX, posY: Int32;
 begin
   screenW := FtApp().ScreenWidth;
   screenH := FtApp().ScreenHeight;
@@ -506,7 +513,7 @@ end;
 
 procedure TFileOperationsDialog.AdjustWindowDimensions();
 var
-  targetH: Integer;
+  targetH: Int32;
 begin
   targetH := 380;
   if FDetailsExpanded then
@@ -529,19 +536,19 @@ end;
 
 procedure TFileOperationsDialog.HandleGraphPaint(Sender: TObject; ACanvas: TFtCanvas);
 var
-  areaX, areaY, viewW, viewH: Integer;
-  history: array[0..59] of Double;
-  count, i: Integer;
-  peakVal, maxScale: Double;
-  lineY: Double;
-  px1, py1, px2, py2: Double;
-  colX, colW, colY, colH: Double;
-  dx: Double;
+  areaX, areaY, viewW, viewH: Int32;
+  history: array[0..59] of Float64;
+  count, i: Int32;
+  peakVal, maxScale: Float64;
+  lineY: Float64;
+  px1, py1, px2, py2: Float64;
+  colX, colW, colY, colH: Float64;
+  dx: Float64;
   peakLabel: string;
   isDark: Boolean;
-  bgR, bgG, bgB, bdR, bdG, bdB: Double;
-  pkR, pkG, pkB, zeroR, zeroG, zeroB: Double;
-  accR, accG, accB: Double;
+  bgR, bgG, bgB, bdR, bdG, bdB: Float64;
+  pkR, pkG, pkB, zeroR, zeroG, zeroB: Float64;
+  accR, accG, accB: Float64;
 begin
   if (ACanvas = nil) or (Sender = nil) then Exit;
 
@@ -568,11 +575,9 @@ begin
   viewW := TFtDrawingArea(Sender).Width;
   viewH := TFtDrawingArea(Sender).Height;
 
-  // 1. Background frame: subtle rounded card
   ACanvas.DrawRoundedRect(areaX, areaY, viewW, viewH, 6.0, bgR, bgG, bgB, 1.0);
   ACanvas.DrawRoundedRectOutline(areaX, areaY, viewW, viewH, 6.0, 1.0, bdR, bdG, bdB, 1.0);
 
-  // 2. Guide lines
   lineY := areaY + (viewH * 0.25);
   ACanvas.DrawLine(areaX + 8, lineY, areaX + viewW - 8, lineY, 1.0, bdR, bdG, bdB, 0.6);
   lineY := areaY + (viewH * 0.50);
@@ -585,14 +590,11 @@ begin
   FPrimaryTask.GetSpeedHistory(history, count);
   peakVal := FPrimaryTask.PeakSpeedBytesSec;
   if peakVal < 1024.0 then peakVal := 1024.0;
-  maxScale := peakVal * 1.15; // 15% headroom above peak
+  maxScale := peakVal * 1.15;
 
-  // Peak metric text in top-left
   peakLabel := Format('Peak: %s', [FPrimaryTask.FormatPeakSpeed()]);
-  ACanvas.DrawText(areaX + 12, areaY + 14, peakLabel, pkR, pkG, pkB, 1.0);
-
-  // 0 B/s baseline text in bottom-left
-  ACanvas.DrawText(areaX + 12, areaY + viewH - 18, '0 B/s', zeroR, zeroG, zeroB, 1.0);
+  FtCanvasDrawText(ACanvas, areaX + 12, areaY + 14, peakLabel, pkR, pkG, pkB);
+  FtCanvasDrawText(ACanvas, areaX + 12, areaY + viewH - 18, '0 B/s', zeroR, zeroG, zeroB);
 
   if count <= 1 then
   begin
@@ -607,7 +609,6 @@ begin
 
   dx := (viewW - 24.0) / (count - 1);
 
-  // 3. Area fill under waveform
   for i := 0 to count - 2 do
   begin
     px1 := areaX + 12.0 + (i * dx);
@@ -623,7 +624,6 @@ begin
       ACanvas.DrawRect(Trunc(colX), Trunc(colY), Round(colW), Round(colH), accR, accG, accB, 0.15);
   end;
 
-  // 4. Waveform stroke line
   for i := 0 to count - 2 do
   begin
     px1 := areaX + 12.0 + (i * dx);
@@ -634,16 +634,15 @@ begin
     ACanvas.DrawLine(px1, py1, px2, py2, 2.0, accR, accG, accB, 1.0);
   end;
 
-  // 5. Pulsing live point indicator at the latest sample
   px2 := areaX + 12.0 + ((count - 1) * dx);
   py2 := (areaY + viewH - 8.0) - ((history[count - 1] / maxScale) * (viewH - 24.0));
   ACanvas.DrawCircle(px2, py2, 5.0, accR, accG, accB, 0.25);
   ACanvas.DrawCircle(px2, py2, 3.0, accR, accG, accB, 1.0);
 end;
 
-procedure TFileOperationsDialog.UpdateFromTasks(ATasks: TFPList);
+procedure TFileOperationsDialog.UpdateFromTasks(ATasks: TList<TFileOperationTask>);
 var
-  activeCount, i: Integer;
+  activeCount, i: Int32;
   t: TFileOperationTask;
   hasConflict: Boolean;
 begin
@@ -656,16 +655,14 @@ begin
   FConflictTask := nil;
   hasConflict := False;
 
-  // Find primary and secondary tasks
   if activeCount > 0 then
-    FPrimaryTask := TFileOperationTask(ATasks[0]);
+    FPrimaryTask := ATasks[0];
   if activeCount > 1 then
-    FSecondaryTask := TFileOperationTask(ATasks[1]);
+    FSecondaryTask := ATasks[1];
 
-  // Check for any task waiting for collision resolution
   for i := 0 to activeCount - 1 do
   begin
-    t := TFileOperationTask(ATasks[i]);
+    t := ATasks[i];
     if t.Status = fosWaitingCollision then
     begin
       FConflictTask := t;
@@ -674,11 +671,10 @@ begin
     end;
   end;
 
-  // Update Conflict Card
   if (FCardConflict <> nil) and hasConflict and (FConflictTask <> nil) then
   begin
     FCardConflict.Visible := True;
-    if FCardPrimary <> nil then FCardPrimary.Visible := False; // Do not overlap with primary card!
+    if FCardPrimary <> nil then FCardPrimary.Visible := False;
     if FLblConflictTitle <> nil then
       FLblConflictTitle.Text := Format('File conflict: "%s"', [ExtractFileName(FConflictTask.ConflictTarget)]);
     if FLblConflictDetail <> nil then
@@ -690,7 +686,6 @@ begin
     FCardConflict.Visible := False;
   end;
 
-  // Update Primary Task Card
   if (FPrimaryTask <> nil) and not hasConflict then
   begin
     if FCardPrimary <> nil then FCardPrimary.Visible := True;
@@ -774,7 +769,6 @@ begin
     if FCardPrimary <> nil then FCardPrimary.Visible := False;
   end;
 
-  // Update Secondary Task Card
   if FSecondaryTask <> nil then
   begin
     if FCardSecondary <> nil then FCardSecondary.Visible := True;
@@ -842,10 +836,8 @@ begin
     if FCardSecondary <> nil then FCardSecondary.Visible := False;
   end;
 
-  // Window size adaptation: adjust height and card positions
   AdjustWindowDimensions();
 
-  // Overall footer summary
   if FLblOverallSummary <> nil then
   begin
     if activeCount > 0 then
@@ -860,7 +852,7 @@ end;
 constructor TFileOperationsManager.Create(const ACustomSocketName: string = '');
 begin
   inherited Create();
-  FTasks := TFPList.Create();
+  FTasks := TList<TFileOperationTask>.Create();
   FCompletedCount := 0;
   FIdleTicks := 0;
   FRunning := False;
@@ -874,7 +866,7 @@ end;
 
 destructor TFileOperationsManager.Destroy();
 var
-  i: Integer;
+  i: Int32;
   t: TFileOperationTask;
 begin
   Stop();
@@ -882,23 +874,30 @@ begin
   begin
     for i := FTasks.Count - 1 downto 0 do
     begin
-      t := TFileOperationTask(FTasks[i]);
+      t := FTasks[i];
       if t.WorkerThread <> nil then
       begin
         t.WorkerThread.Cancel();
         t.WorkerThread.WaitFor();
-        t.WorkerThread.Free();
+        t.WorkerThread := nil;
       end;
-      t.Free();
     end;
-    FreeAndNil(FTasks);
+    FTasks.Clear();
+    FTasks.Free();
+    FTasks := nil;
   end;
 
   if FDialog <> nil then
-    FreeAndNil(FDialog);
+  begin
+    FDialog.Free();
+    FDialog := nil;
+  end;
 
   if FServer <> nil then
-    FreeAndNil(FServer);
+  begin
+    FServer.Free();
+    FServer := nil;
+  end;
 
   inherited Destroy();
 end;
@@ -911,7 +910,7 @@ var
   task: TFileOperationTask;
   worker: TFileOperationWorkerThread;
 begin
-  taskId := 'job-' + IntToStr(GetTickCount64()) + '-' + IntToStr(Random(100000));
+  taskId := 'job-' + IntToStr(Int64(GetTickCount64())) + '-' + IntToStr(Random(100000));
   task := TFileOperationTask.Create(taskId, StringToFileOpType(AOpType),
                                     ASources, ADestination,
                                     StringToCollisionResolution(ACollision));
@@ -934,14 +933,14 @@ end;
 
 procedure TFileOperationsManager.ControlTask(const AId, AAction: string);
 var
-  i: Integer;
+  i: Int32;
   t: TFileOperationTask;
   act: string;
 begin
   act := LowerCase(Trim(AAction));
   for i := 0 to FTasks.Count - 1 do
   begin
-    t := TFileOperationTask(FTasks[i]);
+    t := FTasks[i];
     if t.Id = AId then
     begin
       if t.WorkerThread <> nil then
@@ -960,12 +959,12 @@ end;
 
 procedure TFileOperationsManager.ResolveTask(const AId, AResolution: string; AApplyAll: Boolean);
 var
-  i: Integer;
+  i: Int32;
   t: TFileOperationTask;
 begin
   for i := 0 to FTasks.Count - 1 do
   begin
-    t := TFileOperationTask(FTasks[i]);
+    t := FTasks[i];
     if t.Id = AId then
     begin
       if t.WorkerThread <> nil then
@@ -979,7 +978,7 @@ procedure TFileOperationsManager.HandleIpcMessage(Sender: TObject; AClientFd: ci
 var
   taskId: string;
   sourcesArr: array of string;
-  i: Integer;
+  i: Int32;
   reply: TFileOpsIpcMessage;
 begin
   if AMsg = nil then Exit;
@@ -1014,22 +1013,21 @@ end;
 
 procedure TFileOperationsManager.StartPendingTasks();
 var
-  runningCount, i: Integer;
+  runningCount, i: Int32;
   t: TFileOperationTask;
 begin
   runningCount := 0;
   for i := 0 to FTasks.Count - 1 do
   begin
-    t := TFileOperationTask(FTasks[i]);
+    t := FTasks[i];
     if t.Status in [fosScanning, fosRunning, fosPaused, fosWaitingCollision] then
       Inc(runningCount);
   end;
 
-  // Maintain up to 2 concurrent worker threads
   for i := 0 to FTasks.Count - 1 do
   begin
     if runningCount >= 2 then Break;
-    t := TFileOperationTask(FTasks[i]);
+    t := FTasks[i];
     if (t.Status = fosPending) and (t.WorkerThread <> nil) then
     begin
       t.WorkerThread.Start();
@@ -1043,14 +1041,13 @@ var
   reply: TFileOpsIpcMessage;
   titleStr, bodyStr: string;
 begin
-  // Send IPC event to any observing clients
   reply := TFileOpsIpcMessage.Create();
   try
     reply.Evt := 'complete';
     reply.Id := ATask.Id;
     reply.OpType := FileOpTypeToString(ATask.OpType);
     reply.Destination := ATask.Destination;
-    reply.Count := ATask.FilesProcessed;
+    reply.Count := Int32(ATask.FilesProcessed);
 
     if ATask.Status = fosCompleted then
     begin
@@ -1084,14 +1081,14 @@ end;
 
 procedure TFileOperationsManager.CleanupFinishedTasks();
 var
-  i: Integer;
+  i: Int32;
   t: TFileOperationTask;
-  nowTick: QWord;
+  nowTick: UInt64;
 begin
   nowTick := GetTickCount64();
   for i := FTasks.Count - 1 downto 0 do
   begin
-    t := TFileOperationTask(FTasks[i]);
+    t := FTasks[i];
     if t.Status in [fosCompleted, fosFailed, fosCancelled] then
     begin
       if t.CompletedTime = 0 then
@@ -1101,34 +1098,30 @@ begin
         if t.WorkerThread <> nil then
         begin
           t.WorkerThread.WaitFor();
-          t.WorkerThread.Free();
           t.WorkerThread := nil;
         end;
       end
       else if (t.Status = fosCompleted) and ((nowTick - t.CompletedTime) >= 4000) then
       begin
         FTasks.Delete(i);
-        t.Free();
         Inc(FCompletedCount);
       end;
-      // Note: Failed tasks are kept so the error message remains visible until closed
     end;
   end;
 
-  // Once all tasks have completed and dwell time elapsed with no remaining errors, hide dialog
   if (FTasks.Count = 0) and (FCompletedCount > 0) and (FDialog <> nil) and FDialog.Visible then
     FDialog.Hide();
 end;
 
 procedure TFileOperationsManager.BroadcastTaskProgress();
 var
-  i: Integer;
+  i: Int32;
   t: TFileOperationTask;
   msg: TFileOpsIpcMessage;
 begin
   for i := 0 to FTasks.Count - 1 do
   begin
-    t := TFileOperationTask(FTasks[i]);
+    t := FTasks[i];
     if t.Status in [fosScanning, fosRunning, fosPaused, fosWaitingCollision] then
     begin
       msg := TFileOpsIpcMessage.Create();
@@ -1153,27 +1146,21 @@ end;
 
 procedure TFileOperationsManager.Tick();
 begin
-  // Poll IPC network events
   if FServer <> nil then
     FServer.Poll();
 
-  // Process worker thread completions and queue
   CleanupFinishedTasks();
   StartPendingTasks();
   BroadcastTaskProgress();
 
-  // Update dialog UI
   if FDialog <> nil then
     FDialog.UpdateFromTasks(FTasks);
 
-  // Handle idle timeout shutdown if empty for 10 seconds (200 ticks * 50ms)
   if FTasks.Count = 0 then
   begin
     Inc(FIdleTicks);
     if (FIdleTicks > 200) and not FDialog.Visible then
-    begin
       FtApp().Terminate();
-    end;
   end
   else
     FIdleTicks := 0;

@@ -3,12 +3,10 @@
 
 unit FileSama.Thumbnail.Generator.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, BaseUnix,
+  Classes, SysUtils, IO.Files, blaise.testing,
   Floria.Image.Core,
   FileSama.Thumbnail.Xdg,
   FileSama.Thumbnail.Generator;
@@ -31,7 +29,7 @@ implementation
 procedure TThumbnailGeneratorTest.SetUp();
 begin
   FTestDir := '/tmp/filesama_thumbgen_test_' + IntToStr(GetProcessID());
-  CreateDir(FTestDir);
+  ForceDirectories(FTestDir);
 end;
 
 procedure TThumbnailGeneratorTest.TearDown();
@@ -48,19 +46,19 @@ var
   badge: TThumbnailBadge;
 begin
   AssertTrue('JPG is supported', TThumbnailGenerator.GetFileCategory('photo.jpg', badge));
-  AssertEquals('JPG has no badge', Integer(tbNone), Integer(badge));
+  AssertEquals('JPG has no badge', Int32(tbNone), Int32(badge));
 
   AssertTrue('PNG is supported', TThumbnailGenerator.GetFileCategory('icon.png', badge));
-  AssertEquals('PNG has no badge', Integer(tbNone), Integer(badge));
+  AssertEquals('PNG has no badge', Int32(tbNone), Int32(badge));
 
   AssertTrue('SVG is supported', TThumbnailGenerator.GetFileCategory('drawing.svg', badge));
-  AssertEquals('SVG has no badge', Integer(tbNone), Integer(badge));
+  AssertEquals('SVG has no badge', Int32(tbNone), Int32(badge));
 
   AssertTrue('MP4 is supported', TThumbnailGenerator.GetFileCategory('movie.mp4', badge));
-  AssertEquals('MP4 has video badge', Integer(tbVideo), Integer(badge));
+  AssertEquals('MP4 has video badge', Int32(tbVideo), Int32(badge));
 
   AssertTrue('PDF is supported', TThumbnailGenerator.GetFileCategory('report.pdf', badge));
-  AssertEquals('PDF has pdf badge', Integer(tbPdf), Integer(badge));
+  AssertEquals('PDF has pdf badge', Int32(tbPdf), Int32(badge));
 
   AssertFalse('PAS code is not thumbnailed', TThumbnailGenerator.CanGenerate('main.pas'));
   AssertFalse('Zip archive is not thumbnailed', TThumbnailGenerator.CanGenerate('archive.zip'));
@@ -110,7 +108,7 @@ var
   srcPath: string;
   img, resultImg: TFloriaImage;
   badge: TThumbnailBadge;
-  st: Stat;
+  mtime: Int64;
   thumbPath: string;
 begin
   srcPath := FTestDir + '/sample_img.png';
@@ -123,10 +121,10 @@ begin
     img.Free();
   end;
 
-  fpStat(PAnsiChar(srcPath), st);
+  mtime := GetModifiedMillis(srcPath) div 1000;
 
   // First call generates and caches
-  resultImg := TThumbnailGenerator.GetOrGenerateThumbnail(srcPath, st.st_mtime, 48, False, badge);
+  resultImg := TThumbnailGenerator.GetOrGenerateThumbnail(srcPath, mtime, 48, False, badge);
   AssertNotNull('Generated thumbnail not nil', resultImg);
   try
     AssertEquals('Thumbnail width', 48, resultImg.Width);
@@ -135,13 +133,13 @@ begin
     // Check that XDG cache file was written
     thumbPath := GetThumbnailPath(srcPath, tsNormal);
     AssertTrue('XDG thumbnail cache file exists', FileExists(thumbPath));
-    AssertTrue('XDG thumbnail is valid', IsThumbnailValid(thumbPath, st.st_mtime));
+    AssertTrue('XDG thumbnail is valid', IsThumbnailValid(thumbPath, mtime));
   finally
     resultImg.Free();
   end;
 
   // Second call loads from cache
-  resultImg := TThumbnailGenerator.GetOrGenerateThumbnail(srcPath, st.st_mtime, 48, False, badge);
+  resultImg := TThumbnailGenerator.GetOrGenerateThumbnail(srcPath, mtime, 48, False, badge);
   AssertNotNull('Cached thumbnail not nil', resultImg);
   try
     AssertEquals('Cached thumbnail width', 48, resultImg.Width);

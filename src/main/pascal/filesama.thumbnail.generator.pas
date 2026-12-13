@@ -3,12 +3,11 @@
 
 unit FileSama.Thumbnail.Generator;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  SysUtils, Classes, Math, Process, BaseUnix,
+  SysUtils, Classes, Math, IO.Files, IO.Process,
+  Floria.DynLib, Floria.Toolkit.Types,
   Floria.Image.Core,
   Floria.Image.PNG,
   Floria.Image.JPEG,
@@ -24,12 +23,12 @@ type
 
   TThumbnailGenerator = class
   public
-    class function  CanGenerate(const AFilePath: string): Boolean;
-    class function  GetFileCategory(const AFilePath: string; out ABadge: TThumbnailBadge): Boolean;
-    class function  RunCommandTimeout(const AExe: string; const AParams: array of string; ATimeoutMs: Cardinal): Boolean;
-    class function  GenerateRawThumbnail(const AFilePath: string; ATargetSize: Integer; out ABadge: TThumbnailBadge): TFloriaImage;
-    class function  FrameThumbnail(ASourceImg: TFloriaImage; ATargetW, ATargetH: Integer; ABadge: TThumbnailBadge; ADarkMode: Boolean): TFloriaImage;
-    class function  GetOrGenerateThumbnail(const AFilePath: string; ASourceMTime: Int64; ATargetPixels: Integer; ADarkMode: Boolean; out ABadge: TThumbnailBadge): TFloriaImage;
+    static function  CanGenerate(const AFilePath: string): Boolean;
+    static function  GetFileCategory(const AFilePath: string; out ABadge: TThumbnailBadge): Boolean;
+    static function  RunCommandTimeout(const AExe: string; const AParams: array of string; ATimeoutMs: UInt32): Boolean;
+    static function  GenerateRawThumbnail(const AFilePath: string; ATargetSize: Int32; out ABadge: TThumbnailBadge): TFloriaImage;
+    static function  FrameThumbnail(ASourceImg: TFloriaImage; ATargetW, ATargetH: Int32; ABadge: TThumbnailBadge; ADarkMode: Boolean): TFloriaImage;
+    static function  GetOrGenerateThumbnail(const AFilePath: string; ASourceMTime: Int64; ATargetPixels: Int32; ADarkMode: Boolean; out ABadge: TThumbnailBadge): TFloriaImage;
   end;
 
 implementation
@@ -38,7 +37,9 @@ const
   MAX_NATIVE_IMAGE_BYTES = 50 * 1024 * 1024; // 50 MB
   CLI_TIMEOUT_MS = 5000;                      // 5 seconds
 
-class function TThumbnailGenerator.GetFileCategory(const AFilePath: string; out ABadge: TThumbnailBadge): Boolean;
+function c_getpid(): cint; external 'c' name 'getpid';
+
+static function TThumbnailGenerator.GetFileCategory(const AFilePath: string; out ABadge: TThumbnailBadge): Boolean;
 var
   ext: string;
 begin
@@ -75,61 +76,59 @@ begin
   Result := False;
 end;
 
-class function TThumbnailGenerator.CanGenerate(const AFilePath: string): Boolean;
+static function TThumbnailGenerator.CanGenerate(const AFilePath: string): Boolean;
 var
   badge: TThumbnailBadge;
 begin
   Result := GetFileCategory(AFilePath, badge);
 end;
 
-class function TThumbnailGenerator.RunCommandTimeout(const AExe: string; const AParams: array of string; ATimeoutMs: Cardinal): Boolean;
+static function TThumbnailGenerator.RunCommandTimeout(const AExe: string; const AParams: array of string; ATimeoutMs: UInt32): Boolean;
 var
-  P: TProcess;
-  i: Integer;
-  startTick: QWord;
+  P: TSubprocess;
+  i: Int32;
+  startTick: UInt64;
+  outStr, errStr: string;
 begin
   Result := False;
-  P := TProcess.Create(nil);
+  P := TSubprocess.Create(AExe);
   try
-    P.Executable := AExe;
     for i := Low(AParams) to High(AParams) do
-      P.Parameters.Add(AParams[i]);
+      P.Args.Add(AParams[i]);
 
-    P.Options := [poNoConsole];
     try
-      P.Execute();
+      P.Start();
     except
       Exit(False);
     end;
 
     startTick := GetTickCount64();
-    while P.Running do
+    while P.Read(20, outStr, errStr) do
     begin
-      Sleep(20);
-      if (GetTickCount64() - startTick) > ATimeoutMs then
+      if (GetTickCount64() - startTick) > UInt64(ATimeoutMs) then
       begin
         try
-          P.Terminate(1);
+          P.Terminate();
         except
         end;
         Exit(False);
       end;
     end;
 
-    Result := (P.ExitCode = 0);
+    Result := (P.WaitForExit() = 0);
   finally
     P.Free();
   end;
 end;
 
-class function TThumbnailGenerator.GenerateRawThumbnail(const AFilePath: string; ATargetSize: Integer; out ABadge: TThumbnailBadge): TFloriaImage;
+static function TThumbnailGenerator.GenerateRawThumbnail(const AFilePath: string; ATargetSize: Int32; out ABadge: TThumbnailBadge): TFloriaImage;
 var
   ext: string;
-  st: Stat;
+  fSize: Int64;
   loadedImg, scaledImg: TFloriaImage;
-  origW, origH: Integer;
-  drawW, drawH: Integer;
-  scaleFactor: Double;
+  origW, origH: Int32;
+  drawW, drawH: Int32;
+  scaleFactor: Float64;
   tmpOut: string;
   pdfPrefix: string;
 begin
@@ -139,14 +138,15 @@ begin
 
   ext := LowerCase(ExtractFileExt(AFilePath));
 
-  // Check stat and file size limit
-  if fpStat(PAnsiChar(AFilePath), st) < 0 then Exit;
+  // Verify regular file and size limit
+  fSize := FileSize(AFilePath);
+  if fSize < 0 then Exit;
 
   // 1. Native Raster Images
   if (ext = '.png') or (ext = '.jpg') or (ext = '.jpeg') or
      (ext = '.webp') or (ext = '.bmp') or (ext = '.gif') then
   begin
-    if st.st_size > MAX_NATIVE_IMAGE_BYTES then Exit;
+    if fSize > MAX_NATIVE_IMAGE_BYTES then Exit;
 
     try
       loadedImg := TFloriaImage.CreateFromFile(AFilePath);
@@ -162,7 +162,7 @@ begin
 
     origW := loadedImg.Width;
     origH := loadedImg.Height;
-    scaleFactor := Min(Double(ATargetSize) / origW, Double(ATargetSize) / origH);
+    scaleFactor := Min(Float64(ATargetSize) / origW, Float64(ATargetSize) / origH);
     if scaleFactor >= 1.0 then
     begin
       // Image is smaller than target box, keep as-is
@@ -194,7 +194,7 @@ begin
   // 3. Video via ffmpegthumbnailer
   if (ABadge = tbVideo) then
   begin
-    tmpOut := Format('/tmp/fs_thumb_vid_%d_%d.png', [GetProcessID(), Random(1000000)]);
+    tmpOut := Format('/tmp/fs_thumb_vid_%d_%d.png', [c_getpid(), Random(1000000)]);
     try
       if RunCommandTimeout('/usr/bin/ffmpegthumbnailer',
         ['-i', AFilePath, '-o', tmpOut, '-s', IntToStr(ATargetSize), '-t', '10%', '-q', '8'],
@@ -216,7 +216,7 @@ begin
   // 4. PDF via pdftoppm
   if (ABadge = tbPdf) then
   begin
-    pdfPrefix := Format('/tmp/fs_thumb_pdf_%d_%d', [GetProcessID(), Random(1000000)]);
+    pdfPrefix := Format('/tmp/fs_thumb_pdf_%d_%d', [c_getpid(), Random(1000000)]);
     tmpOut := pdfPrefix + '.png';
     try
       if RunCommandTimeout('/usr/bin/pdftoppm',
@@ -237,17 +237,17 @@ begin
   end;
 end;
 
-class function TThumbnailGenerator.FrameThumbnail(ASourceImg: TFloriaImage; ATargetW, ATargetH: Integer; ABadge: TThumbnailBadge; ADarkMode: Boolean): TFloriaImage;
+static function TThumbnailGenerator.FrameThumbnail(ASourceImg: TFloriaImage; ATargetW, ATargetH: Int32; ABadge: TThumbnailBadge; ADarkMode: Boolean): TFloriaImage;
 var
   framed: TFloriaImage;
   canvas: TFloriaCanvasCPU;
-  maxContentW, maxContentH: Integer;
-  origW, origH: Integer;
-  drawW, drawH: Integer;
-  drawX, drawY: Double;
-  scaleFactor: Double;
-  borderR, borderG, borderB, borderA: Double;
-  badgeX, badgeY: Double;
+  maxContentW, maxContentH: Int32;
+  origW, origH: Int32;
+  drawW, drawH: Int32;
+  drawX, drawY: Float64;
+  scaleFactor: Float64;
+  borderR, borderG, borderB, borderA: Float64;
+  badgeX, badgeY: Float64;
 begin
   if (ASourceImg = nil) or (ASourceImg.Width <= 0) or (ASourceImg.Height <= 0) then Exit(nil);
 
@@ -261,7 +261,7 @@ begin
 
     origW := ASourceImg.Width;
     origH := ASourceImg.Height;
-    scaleFactor := Min(Double(maxContentW) / origW, Double(maxContentH) / origH);
+    scaleFactor := Min(Float64(maxContentW) / origW, Float64(maxContentH) / origH);
 
     drawW := Max(1, Round(origW * scaleFactor));
     drawH := Max(1, Round(origH * scaleFactor));
@@ -313,7 +313,7 @@ begin
   Result := framed;
 end;
 
-class function TThumbnailGenerator.GetOrGenerateThumbnail(const AFilePath: string; ASourceMTime: Int64; ATargetPixels: Integer; ADarkMode: Boolean; out ABadge: TThumbnailBadge): TFloriaImage;
+static function TThumbnailGenerator.GetOrGenerateThumbnail(const AFilePath: string; ASourceMTime: Int64; ATargetPixels: Int32; ADarkMode: Boolean; out ABadge: TThumbnailBadge): TFloriaImage;
 var
   thumbSize: TThumbnailSize;
   thumbPath: string;

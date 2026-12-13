@@ -3,12 +3,11 @@
 
 unit FileSama.Ops.Engine;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, StrUtils, BaseUnix, ctypes;
+  Classes, SysUtils, StrUtils, DateUtils, Generics.Collections, IO.Files,
+  Floria.DynLib, Floria.Toolkit.Types;
 
 type
   TFileOpType = (fotCopy, fotMove, fotDelete, fotTrash);
@@ -35,35 +34,35 @@ type
     CurrentFile        : string;
     ConflictSource     : string;
     ConflictTarget     : string;
-    SpeedBytesSec      : Double;
-    EtaSeconds         : Integer;
+    SpeedBytesSec      : Float64;
+    EtaSeconds         : Int32;
     ErrorMessage       : string;
-    StartTime          : QWord;
-    CompletedTime      : QWord;
-    LastSampleTime     : QWord;
+    StartTime          : UInt64;
+    CompletedTime      : UInt64;
+    LastSampleTime     : UInt64;
     LastSampleBytes    : Int64;
-    SpeedHistory       : array[0..59] of Double;
-    HistoryHead        : Integer;
-    HistoryCount       : Integer;
-    PeakSpeedBytesSec  : Double;
-    LastSampleSecTick  : QWord;
+    SpeedHistory       : array[0..59] of Float64;
+    HistoryHead        : Int32;
+    HistoryCount       : Int32;
+    PeakSpeedBytesSec  : Float64;
+    LastSampleSecTick  : UInt64;
     WorkerThread       : TFileOperationWorkerThread;
 
     constructor Create(const AId: string; AOpType: TFileOpType;
                        const ASources: array of string;
                        const ADestination: string;
-                       ACollision: TCollisionResolution = fcrPrompt); overload;
-    constructor Create(const AId: string; AOpType: TFileOpType;
-                       ASourcesList: TStrings;
-                       const ADestination: string;
-                       ACollision: TCollisionResolution = fcrPrompt); overload;
+                       ACollision: TCollisionResolution = fcrPrompt);
+    constructor CreateFromList(const AId: string; AOpType: TFileOpType;
+                               ASourcesList: TStringList;
+                               const ADestination: string;
+                               ACollision: TCollisionResolution = fcrPrompt);
     destructor Destroy(); override;
 
-    function  ProgressFraction(): Double;
-    function  PercentComplete(): Integer;
-    procedure PushSpeedSample(ASpeed: Double);
-    procedure GetSpeedHistory(out AHistory: array of Double; out ACount: Integer);
-    function  AverageSpeedBytesSec(): Double;
+    function  ProgressFraction(): Float64;
+    function  PercentComplete(): Int32;
+    procedure PushSpeedSample(ASpeed: Float64);
+    procedure GetSpeedHistory(out AHistory: array of Float64; out ACount: Int32);
+    function  AverageSpeedBytesSec(): Float64;
     function  FormatSpeed(): string;
     function  FormatAverageSpeed(): string;
     function  FormatPeakSpeed(): string;
@@ -83,8 +82,8 @@ type
     FTask               : TFileOperationTask;
     FChunkBuffer        : PChar;
     FChunkSize          : csize_t;
-    FPausedEvent        : PRTLEvent;
-    FConflictEvent      : PRTLEvent;
+    FPausedEvent        : TEvent;
+    FConflictEvent      : TEvent;
     FCancelled          : Boolean;
 
     procedure ScanSources();
@@ -129,8 +128,40 @@ implementation
 
 const
   CHUNK_BUFFER_SIZE = 4 * 1024 * 1024; // 4 MB chunk size
+  O_RDONLY = 0;
+  O_WRONLY = 1;
+  O_CREAT  = $0040;
+  O_TRUNC  = $0200;
 
-function copy_file_range(fd_in: cint; off_in: Pointer; fd_out: cint; off_out: Pointer; len: csize_t; flags: cuint): PtrInt; cdecl; external 'c' name 'copy_file_range';
+function copy_file_range(fd_in: cint; off_in: Pointer; fd_out: cint; off_out: Pointer; len: csize_t; flags: cuint): cssize_t; external 'c' name 'copy_file_range';
+function c_open(path: PChar; flags: cint; mode: cuint32): cint; external 'c' name 'open';
+function c_read(fd: cint; buf: Pointer; count: csize_t): cssize_t; external 'c' name 'read';
+function c_write(fd: cint; buf: Pointer; count: csize_t): cssize_t; external 'c' name 'write';
+function c_close(fd: cint): cint; external 'c' name 'close';
+function c_unlink(path: PChar): cint; external 'c' name 'unlink';
+function c_rmdir(path: PChar): cint; external 'c' name 'rmdir';
+function c_rename(oldpath, newpath: PChar): cint; external 'c' name 'rename';
+function c_mkdir(path: PChar; mode: cuint32): cint; external 'c' name 'mkdir';
+function c_errno_ptr(): Pcint; external 'c' name '__errno_location';
+
+function LastBytePos(const S: string; AB: Byte): Int32;
+var
+  i: Int32;
+begin
+  for i := Length(S) - 1 downto 0 do
+  begin
+    if S[i] = AB then
+      Exit(i);
+  end;
+  Result := -1;
+end;
+
+function TrimTrailingSlashes(const S: string): string;
+begin
+  Result := S;
+  while (Length(Result) > 1) and (Result[Length(Result) - 1] = Ord('/')) do
+    SetLength(Result, Length(Result) - 1);
+end;
 
 function FileOpTypeToString(AType: TFileOpType): string;
 begin
@@ -231,13 +262,13 @@ end;
 function MakeUniqueCollisionPath(const ADestDir, AFileName: string): string;
 var
   baseName, ext, candidate: string;
-  dotPos, counter: Integer;
+  dotPos, counter: Int32;
 begin
-  dotPos := RPos('.', AFileName);
-  if (dotPos > 1) and not DirectoryExists(ADestDir + '/' + AFileName) then
+  dotPos := LastBytePos(AFileName, Ord('.'));
+  if (dotPos > 0) and not DirectoryExists(ADestDir + '/' + AFileName) then
   begin
-    baseName := Copy(AFileName, 1, dotPos - 1);
-    ext := Copy(AFileName, dotPos, MaxInt);
+    baseName := Copy(AFileName, 0, dotPos);
+    ext := Copy(AFileName, dotPos, Length(AFileName) - dotPos);
   end
   else
   begin
@@ -267,7 +298,7 @@ constructor TFileOperationTask.Create(const AId: string; AOpType: TFileOpType;
   const ASources: array of string; const ADestination: string;
   ACollision: TCollisionResolution = fcrPrompt);
 var
-  i: Integer;
+  i: Int32;
 begin
   inherited Create();
   Id := AId;
@@ -299,15 +330,15 @@ begin
   HistoryCount := 0;
   PeakSpeedBytesSec := 0.0;
   LastSampleSecTick := 0;
-  FillChar(SpeedHistory, SizeOf(SpeedHistory), 0);
+  FillByte(SpeedHistory, SizeOf(SpeedHistory), 0);
   WorkerThread := nil;
 end;
 
-constructor TFileOperationTask.Create(const AId: string; AOpType: TFileOpType;
-  ASourcesList: TStrings; const ADestination: string;
+constructor TFileOperationTask.CreateFromList(const AId: string; AOpType: TFileOpType;
+  ASourcesList: TStringList; const ADestination: string;
   ACollision: TCollisionResolution = fcrPrompt);
 var
-  i: Integer;
+  i: Int32;
 begin
   inherited Create();
   Id := AId;
@@ -342,18 +373,21 @@ begin
   HistoryCount := 0;
   PeakSpeedBytesSec := 0.0;
   LastSampleSecTick := 0;
-  FillChar(SpeedHistory, SizeOf(SpeedHistory), 0);
+  FillByte(SpeedHistory, SizeOf(SpeedHistory), 0);
   WorkerThread := nil;
 end;
 
 destructor TFileOperationTask.Destroy();
 begin
   if Sources <> nil then
-    FreeAndNil(Sources);
+  begin
+    Sources.Free();
+    Sources := nil;
+  end;
   inherited Destroy();
 end;
 
-function TFileOperationTask.ProgressFraction(): Double;
+function TFileOperationTask.ProgressFraction(): Float64;
 begin
   if Status = fosCompleted then
     Exit(1.0);
@@ -374,7 +408,7 @@ begin
     Result := 0.0;
 end;
 
-function TFileOperationTask.PercentComplete(): Integer;
+function TFileOperationTask.PercentComplete(): Int32;
 begin
   if Status = fosCompleted then
     Exit(100);
@@ -382,7 +416,7 @@ begin
   Result := Round(ProgressFraction() * 100.0);
 end;
 
-procedure TFileOperationTask.PushSpeedSample(ASpeed: Double);
+procedure TFileOperationTask.PushSpeedSample(ASpeed: Float64);
 begin
   if ASpeed > PeakSpeedBytesSec then
     PeakSpeedBytesSec := ASpeed;
@@ -392,9 +426,9 @@ begin
     Inc(HistoryCount);
 end;
 
-procedure TFileOperationTask.GetSpeedHistory(out AHistory: array of Double; out ACount: Integer);
+procedure TFileOperationTask.GetSpeedHistory(out AHistory: array of Float64; out ACount: Int32);
 var
-  i, idx, maxLen: Integer;
+  i, idx, maxLen: Int32;
 begin
   maxLen := Length(AHistory);
   if maxLen > HistoryCount then
@@ -407,9 +441,9 @@ begin
   end;
 end;
 
-function TFileOperationTask.AverageSpeedBytesSec(): Double;
+function TFileOperationTask.AverageSpeedBytesSec(): Float64;
 var
-  elapsedMs: QWord;
+  elapsedMs: UInt64;
 begin
   if (StartTime = 0) or (BytesProcessed <= 0) then
     Exit(0.0);
@@ -423,7 +457,7 @@ begin
     Result := 0.0;
 end;
 
-function FormatSpeedVal(ASpeed: Double): string;
+function FormatSpeedVal(ASpeed: Float64): string;
 const
   KB = 1024.0;
   MB = 1024.0 * 1024.0;
@@ -458,7 +492,7 @@ end;
 
 function TFileOperationTask.FormatRemainingTime(): string;
 var
-  mins, secs: Integer;
+  mins, secs: Int32;
 begin
   if EtaSeconds <= 0 then
     Exit('Calculating time...');
@@ -529,9 +563,9 @@ begin
   if StartTime = 0 then
     Exit('0s');
   if CompletedTime > StartTime then
-    elapsedSec := (CompletedTime - StartTime) div 1000
+    elapsedSec := Int64((CompletedTime - StartTime) div 1000)
   else
-    elapsedSec := (GetTickCount64() - StartTime) div 1000;
+    elapsedSec := Int64((GetTickCount64() - StartTime) div 1000);
 
   if elapsedSec < 60 then
     Result := Format('%ds', [elapsedSec])
@@ -594,27 +628,31 @@ begin
   FTask := ATask;
   FTask.WorkerThread := Self;
   FChunkSize := CHUNK_BUFFER_SIZE;
-  GetMem(FChunkBuffer, FChunkSize);
-  FPausedEvent := RTLEventCreate();
-  FConflictEvent := RTLEventCreate();
+  FChunkBuffer := GetMem(Int32(FChunkSize));
+  FPausedEvent := TEvent.Create(True, True);
+  FConflictEvent := TEvent.Create(True, False);
   FCancelled := False;
 end;
 
 destructor TFileOperationWorkerThread.Destroy();
 begin
+  Terminate();
+  if FPausedEvent <> nil then FPausedEvent.SetEvent();
+  if FConflictEvent <> nil then FConflictEvent.SetEvent();
+  WaitFor();
   if FChunkBuffer <> nil then
   begin
-    FreeMem(FChunkBuffer, FChunkSize);
+    FreeMem(FChunkBuffer);
     FChunkBuffer := nil;
   end;
   if FPausedEvent <> nil then
   begin
-    RTLEventDestroy(FPausedEvent);
+    FPausedEvent.Free();
     FPausedEvent := nil;
   end;
   if FConflictEvent <> nil then
   begin
-    RTLEventDestroy(FConflictEvent);
+    FConflictEvent.Free();
     FConflictEvent := nil;
   end;
   inherited Destroy();
@@ -623,7 +661,7 @@ end;
 procedure TFileOperationWorkerThread.Pause();
 begin
   FTask.Status := fosPaused;
-  RTLEventResetEvent(FPausedEvent);
+  FPausedEvent.ResetEvent();
 end;
 
 procedure TFileOperationWorkerThread.Resume();
@@ -631,7 +669,7 @@ begin
   if FTask.Status = fosPaused then
   begin
     FTask.Status := fosRunning;
-    RTLEventSetEvent(FPausedEvent);
+    FPausedEvent.SetEvent();
   end;
 end;
 
@@ -639,8 +677,8 @@ procedure TFileOperationWorkerThread.Cancel();
 begin
   FCancelled := True;
   FTask.Status := fosCancelled;
-  RTLEventSetEvent(FPausedEvent);
-  RTLEventSetEvent(FConflictEvent);
+  FPausedEvent.SetEvent();
+  FConflictEvent.SetEvent();
   Terminate();
 end;
 
@@ -655,7 +693,7 @@ begin
   else
   begin
     FTask.Status := fosRunning;
-    RTLEventSetEvent(FConflictEvent);
+    FConflictEvent.SetEvent();
   end;
 end;
 
@@ -670,7 +708,7 @@ begin
 
   if FTask.Status = fosPaused then
   begin
-    RTLEventWaitFor(FPausedEvent);
+    FPausedEvent.WaitFor(INFINITE);
     if FCancelled or Terminated then
     begin
       FTask.Status := fosCancelled;
@@ -681,9 +719,9 @@ end;
 
 procedure TFileOperationWorkerThread.UpdateSpeedMetrics(ABytesDelta: Int64);
 var
-  nowTick: QWord;
-  elapsedMs: QWord;
-  instSpeed: Double;
+  nowTick: UInt64;
+  elapsedMs: UInt64;
+  instSpeed: Float64;
   bytesRemaining: Int64;
 begin
   nowTick := GetTickCount64();
@@ -717,7 +755,6 @@ begin
       FTask.EtaSeconds := 0;
   end;
 
-  // Hourly/second circular throughput buffer: push sample every 1000ms or on first measurement
   if (FTask.SpeedBytesSec > 0.0) and ((FTask.HistoryCount = 0) or (nowTick - FTask.LastSampleSecTick >= 1000)) then
   begin
     FTask.PushSpeedSample(FTask.SpeedBytesSec);
@@ -727,45 +764,55 @@ end;
 
 procedure TFileOperationWorkerThread.ScanPath(const APath: string);
 var
-  rec: TSearchRec;
+  entries: TList<TDirEntry>;
+  entry: TDirEntry;
+  i: Int32;
   itemPath: string;
+  sz: Int64;
 begin
   if CheckPauseOrCancel() then Exit;
 
   if DirectoryExists(APath) then
   begin
     Inc(FTask.TotalFiles);
-    if FindFirst(APath + '/*', faAnyFile, rec) = 0 then
-    begin
-      try
-        repeat
-          if (rec.Name = '.') or (rec.Name = '..') then Continue;
-          itemPath := APath + '/' + rec.Name;
-          ScanPath(itemPath);
-          if FCancelled or Terminated then Exit;
-        until FindNext(rec) <> 0;
-      finally
-        FindClose(rec);
+    try
+      entries := ListDirectory(APath);
+    except
+      entries := nil;
+    end;
+    if entries = nil then Exit;
+
+    try
+      for i := 0 to entries.Count - 1 do
+      begin
+        entry := entries[i];
+        itemPath := APath + '/' + entry.Name;
+        if entry.Kind = fkDirectory then
+          ScanPath(itemPath)
+        else
+        begin
+          Inc(FTask.TotalFiles);
+          if entry.Size > 0 then
+            FTask.TotalBytes := FTask.TotalBytes + entry.Size;
+        end;
+        if FCancelled or Terminated then Exit;
       end;
+    finally
+      entries.Free();
     end;
   end
   else if FileExists(APath) then
   begin
     Inc(FTask.TotalFiles);
-    if FindFirst(APath, faAnyFile, rec) = 0 then
-    begin
-      try
-        FTask.TotalBytes := FTask.TotalBytes + rec.Size;
-      finally
-        FindClose(rec);
-      end;
-    end;
+    sz := FileSize(APath);
+    if sz > 0 then
+      FTask.TotalBytes := FTask.TotalBytes + sz;
   end;
 end;
 
 procedure TFileOperationWorkerThread.ScanSources();
 var
-  i: Integer;
+  i: Int32;
 begin
   FTask.Status := fosScanning;
   FTask.TotalFiles := 0;
@@ -802,9 +849,9 @@ begin
     // Prompt needed: pause and signal IPC host
     FTask.ConflictSource := ASrc;
     FTask.ConflictTarget := ADst;
+    FConflictEvent.ResetEvent();
     FTask.Status := fosWaitingCollision;
-    RTLEventResetEvent(FConflictEvent);
-    RTLEventWaitFor(FConflictEvent);
+    FConflictEvent.WaitFor(INFINITE);
 
     if FCancelled or Terminated then
     begin
@@ -844,14 +891,13 @@ end;
 function TFileOperationWorkerThread.CopySingleFile(const ASrc, ADst: string): Boolean;
 var
   srcFd, dstFd: cint;
-  srcStat: BaseUnix.Stat;
-  ub: TUtimBuf;
-  bytesRead, bytesWritten: TSsize;
-  cfrRes: PtrInt;
+  srcPerms: Int32;
+  srcMtimeMs, sz: Int64;
+  bytesRead, bytesWritten: cssize_t;
+  cfrRes: cssize_t;
   useCfr: Boolean;
   finalDst: string;
   skipFile: Boolean;
-  curFileBytes: Int64;
 begin
   Result := False;
   if CheckPauseOrCancel() then Exit(False);
@@ -861,33 +907,30 @@ begin
 
   if skipFile then
   begin
-    // Account for skipped file
-    if fpStat(PChar(ASrc), srcStat) = 0 then
-      FTask.BytesProcessed := FTask.BytesProcessed + srcStat.st_size;
+    sz := FileSize(ASrc);
+    if sz > 0 then
+      FTask.BytesProcessed := FTask.BytesProcessed + sz;
     Inc(FTask.FilesProcessed);
     Exit(True);
   end;
 
   FTask.CurrentFile := ExtractFileName(finalDst);
-  srcFd := fpOpen(PChar(ASrc), O_RDONLY);
+  srcPerms := GetPermissions(ASrc);
+  if srcPerms < 0 then srcPerms := $1A4; // 0644
+  srcMtimeMs := GetModifiedMillis(ASrc);
+
+  srcFd := c_open(PChar(ASrc), O_RDONLY, 0);
   if srcFd < 0 then
   begin
-    FTask.ErrorMessage := Format('Failed to open source "%s": %d', [ASrc, fpGetErrno()]);
+    FTask.ErrorMessage := Format('Failed to open source "%s": %d', [ASrc, c_errno_ptr()^]);
     Exit(False);
   end;
 
   try
-    if fpFStat(srcFd, srcStat) <> 0 then
-    begin
-      FTask.ErrorMessage := Format('Failed to stat source "%s"', [ASrc]);
-      Exit(False);
-    end;
-
-    curFileBytes := srcStat.st_size;
-    dstFd := fpOpen(PChar(finalDst), O_WRONLY or O_CREAT or O_TRUNC, srcStat.st_mode);
+    dstFd := c_open(PChar(finalDst), O_WRONLY or O_CREAT or O_TRUNC, cuint32(srcPerms));
     if dstFd < 0 then
     begin
-      FTask.ErrorMessage := Format('Failed to create destination "%s": %d', [finalDst, fpGetErrno()]);
+      FTask.ErrorMessage := Format('Failed to create destination "%s": %d', [finalDst, c_errno_ptr()^]);
       Exit(False);
     end;
 
@@ -897,7 +940,7 @@ begin
       begin
         if CheckPauseOrCancel() then
         begin
-          fpUnlink(PChar(finalDst)); // Remove partial target
+          c_unlink(PChar(finalDst)); // Remove partial target
           Exit(False);
         end;
 
@@ -906,85 +949,83 @@ begin
           cfrRes := copy_file_range(srcFd, nil, dstFd, nil, FChunkSize, 0);
           if cfrRes > 0 then
           begin
-            FTask.BytesProcessed := FTask.BytesProcessed + cfrRes;
-            UpdateSpeedMetrics(cfrRes);
+            FTask.BytesProcessed := FTask.BytesProcessed + Int64(cfrRes);
+            UpdateSpeedMetrics(Int64(cfrRes));
             Continue;
           end
           else if cfrRes = 0 then
-          begin
-            // EOF reached via copy_file_range
-            Break;
-          end
+            Break
           else
-          begin
-            // Fallback to fpRead / fpWrite
             useCfr := False;
-          end;
         end;
 
-        bytesRead := fpRead(srcFd, FChunkBuffer^, FChunkSize);
+        bytesRead := c_read(srcFd, FChunkBuffer, FChunkSize);
         if bytesRead > 0 then
         begin
-          bytesWritten := fpWrite(dstFd, FChunkBuffer^, bytesRead);
+          bytesWritten := c_write(dstFd, FChunkBuffer, csize_t(bytesRead));
           if bytesWritten < bytesRead then
           begin
-            FTask.ErrorMessage := Format('Write error to "%s": %d', [finalDst, fpGetErrno()]);
-            fpUnlink(PChar(finalDst));
+            FTask.ErrorMessage := Format('Write error to "%s": %d', [finalDst, c_errno_ptr()^]);
+            c_unlink(PChar(finalDst));
             Exit(False);
           end;
-          FTask.BytesProcessed := FTask.BytesProcessed + bytesWritten;
-          UpdateSpeedMetrics(bytesWritten);
+          FTask.BytesProcessed := FTask.BytesProcessed + Int64(bytesWritten);
+          UpdateSpeedMetrics(Int64(bytesWritten));
         end
         else if bytesRead = 0 then
-        begin
-          // EOF reached
-          Break;
-        end
+          Break
         else
         begin
-          FTask.ErrorMessage := Format('Read error from "%s": %d', [ASrc, fpGetErrno()]);
-          fpUnlink(PChar(finalDst));
+          FTask.ErrorMessage := Format('Read error from "%s": %d', [ASrc, c_errno_ptr()^]);
+          c_unlink(PChar(finalDst));
           Exit(False);
         end;
       end;
 
       if FCancelled or Terminated then
       begin
-        fpUnlink(PChar(finalDst));
+        c_unlink(PChar(finalDst));
         Exit(False);
       end;
 
-      // Preserve file mode and timestamps
-      fpChmod(PChar(finalDst), srcStat.st_mode);
-      ub.actime := srcStat.st_atime;
-      ub.modtime := srcStat.st_mtime;
-      fpUtime(PChar(finalDst), @ub);
-
-      Inc(FTask.FilesProcessed);
       Result := True;
     finally
-      fpClose(dstFd);
+      c_close(dstFd);
     end;
   finally
-    fpClose(srcFd);
+    c_close(srcFd);
+  end;
+
+  if Result then
+  begin
+    try
+      SetPermissions(finalDst, srcPerms);
+      if srcMtimeMs >= 0 then
+        SetModifiedMillis(finalDst, srcMtimeMs);
+    except
+    end;
+    Inc(FTask.FilesProcessed);
   end;
 end;
 
 function TFileOperationWorkerThread.CopyDirectoryRecursive(const ASrc, ADst: string): Boolean;
 var
-  rec: TSearchRec;
+  entries: TList<TDirEntry>;
+  entry: TDirEntry;
+  i: Int32;
   srcItem, dstItem: string;
-  srcStat: BaseUnix.Stat;
+  dirPerms: Int32;
 begin
   Result := False;
   if CheckPauseOrCancel() then Exit(False);
 
-  if fpStat(PChar(ASrc), srcStat) <> 0 then
-    srcStat.st_mode := &0755;
+  dirPerms := GetPermissions(ASrc);
+  if dirPerms < 0 then
+    dirPerms := $1ED; // 0755
 
   if not DirectoryExists(ADst) then
   begin
-    if fpMkdir(PChar(ADst), srcStat.st_mode) <> 0 then
+    if c_mkdir(PChar(ADst), cuint32(dirPerms)) <> 0 then
     begin
       if not DirectoryExists(ADst) then
       begin
@@ -996,15 +1037,21 @@ begin
 
   Inc(FTask.FilesProcessed);
 
-  if FindFirst(ASrc + '/*', faAnyFile, rec) = 0 then
+  try
+    entries := ListDirectory(ASrc);
+  except
+    entries := nil;
+  end;
+  if entries <> nil then
   begin
     try
-      repeat
-        if (rec.Name = '.') or (rec.Name = '..') then Continue;
-        srcItem := ASrc + '/' + rec.Name;
-        dstItem := ADst + '/' + rec.Name;
+      for i := 0 to entries.Count - 1 do
+      begin
+        entry := entries[i];
+        srcItem := ASrc + '/' + entry.Name;
+        dstItem := ADst + '/' + entry.Name;
 
-        if (rec.Attr and faDirectory) <> 0 then
+        if entry.Kind = fkDirectory then
         begin
           if not CopyDirectoryRecursive(srcItem, dstItem) then
             Exit(False);
@@ -1016,9 +1063,9 @@ begin
         end;
 
         if FCancelled or Terminated then Exit(False);
-      until FindNext(rec) <> 0;
+      end;
     finally
-      FindClose(rec);
+      entries.Free();
     end;
   end;
 
@@ -1027,7 +1074,8 @@ end;
 
 function TFileOperationWorkerThread.DeletePathRecursive(const APath: string): Boolean;
 var
-  rec: TSearchRec;
+  entries: TList<TDirEntry>;
+  i: Int32;
   subPath: string;
 begin
   Result := False;
@@ -1036,32 +1084,37 @@ begin
   FTask.CurrentFile := ExtractFileName(APath);
   if DirectoryExists(APath) then
   begin
-    if FindFirst(APath + '/*', faAnyFile, rec) = 0 then
+    try
+      entries := ListDirectory(APath);
+    except
+      entries := nil;
+    end;
+    if entries <> nil then
     begin
       try
-        repeat
-          if (rec.Name = '.') or (rec.Name = '..') then Continue;
-          subPath := APath + '/' + rec.Name;
+        for i := 0 to entries.Count - 1 do
+        begin
+          subPath := APath + '/' + entries[i].Name;
           DeletePathRecursive(subPath);
           if FCancelled or Terminated then Exit(False);
-        until FindNext(rec) <> 0;
+        end;
       finally
-        FindClose(rec);
+        entries.Free();
       end;
     end;
-    Result := (fpRmdir(PChar(APath)) = 0) or not DirectoryExists(APath);
+    Result := (c_rmdir(PChar(APath)) = 0) or not DirectoryExists(APath);
     if Result then Inc(FTask.FilesProcessed);
   end
   else if FileExists(APath) then
   begin
-    Result := (fpUnlink(PChar(APath)) = 0) or not FileExists(APath);
+    Result := (c_unlink(PChar(APath)) = 0) or not FileExists(APath);
     if Result then Inc(FTask.FilesProcessed);
   end;
 end;
 
 procedure TFileOperationWorkerThread.ExecuteCopy();
 var
-  i: Integer;
+  i: Int32;
   src, baseName, targetDest, srcDir, cleanDst: string;
 begin
   for i := 0 to FTask.Sources.Count - 1 do
@@ -1070,15 +1123,10 @@ begin
     src := FTask.Sources[i];
     baseName := ExtractFileName(src);
 
-    srcDir := ExtractFilePath(src);
-    while (Length(srcDir) > 1) and (srcDir[Length(srcDir)] = '/') do
-      SetLength(srcDir, Length(srcDir) - 1);
+    srcDir := TrimTrailingSlashes(ExtractFilePath(src));
+    cleanDst := TrimTrailingSlashes(FTask.Destination);
 
-    cleanDst := FTask.Destination;
-    while (Length(cleanDst) > 1) and (cleanDst[Length(cleanDst)] = '/') do
-      SetLength(cleanDst, Length(cleanDst) - 1);
-
-    // If copying into the same folder, auto-generate unique copy name (Windows Explorer behavior)
+    // If copying into the same folder, auto-generate unique copy name
     if (srcDir = cleanDst) or (src = cleanDst + '/' + baseName) then
       targetDest := MakeUniqueCollisionPath(cleanDst, baseName)
     else
@@ -1112,7 +1160,7 @@ end;
 
 procedure TFileOperationWorkerThread.ExecuteMove();
 var
-  i: Integer;
+  i: Int32;
   src, baseName, targetDest, finalDst, srcDir, cleanDst: string;
   skipFile: Boolean;
 begin
@@ -1122,13 +1170,8 @@ begin
     src := FTask.Sources[i];
     baseName := ExtractFileName(src);
 
-    srcDir := ExtractFilePath(src);
-    while (Length(srcDir) > 1) and (srcDir[Length(srcDir)] = '/') do
-      SetLength(srcDir, Length(srcDir) - 1);
-
-    cleanDst := FTask.Destination;
-    while (Length(cleanDst) > 1) and (cleanDst[Length(cleanDst)] = '/') do
-      SetLength(cleanDst, Length(cleanDst) - 1);
+    srcDir := TrimTrailingSlashes(ExtractFilePath(src));
+    cleanDst := TrimTrailingSlashes(FTask.Destination);
 
     targetDest := cleanDst + '/' + baseName;
 
@@ -1151,7 +1194,7 @@ begin
     FTask.CurrentFile := ExtractFileName(finalDst);
 
     // Fast-path: try atomic rename on same filesystem
-    if fpRename(PChar(src), PChar(finalDst)) = 0 then
+    if c_rename(PChar(src), PChar(finalDst)) = 0 then
     begin
       Inc(FTask.FilesProcessed);
       Continue;
@@ -1166,14 +1209,14 @@ begin
     else if FileExists(src) then
     begin
       if not CopySingleFile(src, finalDst) then Exit;
-      fpUnlink(PChar(src));
+      c_unlink(PChar(src));
     end;
   end;
 end;
 
 procedure TFileOperationWorkerThread.ExecuteDelete();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FTask.Sources.Count - 1 do
   begin
@@ -1184,11 +1227,11 @@ end;
 
 procedure TFileOperationWorkerThread.ExecuteTrash();
 var
-  i: Integer;
+  i: Int32;
   src, fileName, baseName, ext, destFile, infoFile: string;
   filesDir, infoDir: string;
-  dotPos, counter: Integer;
-  infoList: TStringList;
+  dotPos, counter: Int32;
+  infoContent, dtStr: string;
 begin
   filesDir := GetEnvironmentVariable('HOME') + '/.local/share/Trash/files';
   infoDir := GetEnvironmentVariable('HOME') + '/.local/share/Trash/info';
@@ -1202,11 +1245,11 @@ begin
     if not FileExists(src) and not DirectoryExists(src) then Continue;
 
     fileName := ExtractFileName(src);
-    dotPos := RPos('.', fileName);
-    if (dotPos > 1) and not DirectoryExists(src) then
+    dotPos := LastBytePos(fileName, Ord('.'));
+    if (dotPos > 0) and not DirectoryExists(src) then
     begin
-      baseName := Copy(fileName, 1, dotPos - 1);
-      ext := Copy(fileName, dotPos, MaxInt);
+      baseName := Copy(fileName, 0, dotPos);
+      ext := Copy(fileName, dotPos, Length(fileName) - dotPos);
     end
     else
     begin
@@ -1227,7 +1270,7 @@ begin
     FTask.CurrentFile := fileName;
 
     // Try fast-path rename into trash
-    if fpRename(PChar(src), PChar(destFile)) <> 0 then
+    if c_rename(PChar(src), PChar(destFile)) <> 0 then
     begin
       // Cross-filesystem move into trash
       if DirectoryExists(src) then
@@ -1238,20 +1281,16 @@ begin
       else
       begin
         if not CopySingleFile(src, destFile) then Exit;
-        fpUnlink(PChar(src));
+        c_unlink(PChar(src));
       end;
     end;
 
     // Write FreeDesktop .trashinfo
-    infoList := TStringList.Create();
-    try
-      infoList.Add('[Trash Info]');
-      infoList.Add('Path=' + src);
-      infoList.Add('DeletionDate=' + FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now));
-      infoList.SaveToFile(infoFile);
-    finally
-      infoList.Free();
-    end;
+    dtStr := InstantNow().ToLocalDateTime(SystemOffset()).ToString();
+    infoContent := '[Trash Info]' + LineEnding +
+                   'Path=' + src + LineEnding +
+                   'DeletionDate=' + dtStr + LineEnding;
+    FtWriteTextFile(infoFile, infoContent);
 
     Inc(FTask.FilesProcessed);
   end;

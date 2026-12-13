@@ -3,33 +3,32 @@
 
 program filesama;
 
-{$mode objfpc}{$H+}
-
 uses
-  {$IFDEF UNIX}
-  cthreads, BaseUnix,
-  {$ENDIF}
-  Classes, SysUtils,
-  Floria.Toolkit,
+  Classes, SysUtils, Floria.DynLib, Floria.Toolkit,
   FileSama.Styles, FileSama.Window, FileSama.Operations;
+
+function c_signal(sig: cint; handler: Int64): Int64; external 'c' name 'signal';
 
 var
   MainWindow: TFileSamaWindow;
   OpsManager: TFileOperationsManager;
   targetPath: string;
   isOpsServer: Boolean;
-  i: Integer;
+  i: Int32;
+  arg: string;
 
 function GetTargetDirectory(): string;
 var
-  i: Integer;
+  k: Int32;
+  a: string;
 begin
   Result := '';
-  for i := 1 to ParamCount() do
+  for k := 1 to ParamCount() do
   begin
-    if (ParamStr(i) <> '') and (ParamStr(i)[1] <> '-') then
+    a := ParamStr(k);
+    if (a <> '') and (a[0] <> Ord('-')) then
     begin
-      Result := ParamStr(i);
+      Result := a;
       Break;
     end;
   end;
@@ -49,26 +48,25 @@ begin
 end;
 
 begin
-  {$IFDEF UNIX}
-  fpSignal(SIGPIPE, SignalHandler(SIG_IGN));
-  {$ENDIF}
+  c_signal(13, 1); // SIGPIPE -> SIG_IGN
 
   isOpsServer := False;
   for i := 1 to ParamCount() do
   begin
-    if (ParamStr(i) = '--help') or (ParamStr(i) = '-h') then
+    arg := ParamStr(i);
+    if (arg = '--help') or (arg = '-h') then
     begin
       PrintHelp();
       Exit;
     end
-    else if (ParamStr(i) = '--operations') or (ParamStr(i) = '--ops-server') then
+    else if (arg = '--operations') or (arg = '--ops-server') then
     begin
       isOpsServer := True;
       Break;
     end
-    else if (ParamStr(i) = '--dark') or (ParamStr(i) = '-d') then
+    else if (arg = '--dark') or (arg = '-d') then
       FtApp().DarkMode := True
-    else if (ParamStr(i) = '--light') or (ParamStr(i) = '-l') then
+    else if (arg = '--light') or (arg = '-l') then
       FtApp().DarkMode := False;
   end;
 
@@ -89,7 +87,8 @@ begin
     try
       for i := 1 to ParamCount() do
       begin
-        if (ParamStr(i) = '--grid') or (ParamStr(i) = '--icons') or (ParamStr(i) = '--icon') then
+        arg := ParamStr(i);
+        if (arg = '--grid') or (arg = '--icons') or (arg = '--icon') then
           MainWindow.ApplyCliViewMode(fsvmGrid);
       end;
       MainWindow.Show();

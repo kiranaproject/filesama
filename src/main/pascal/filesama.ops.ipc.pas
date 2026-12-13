@@ -3,12 +3,12 @@
 
 unit FileSama.Ops.Ipc;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, BaseUnix, Sockets, fpjson, jsonparser;
+  Classes, SysUtils, StrUtils, Math, Generics.Collections, IO.Files,
+  Json.Types, Json.Parser,
+  Floria.DynLib, Floria.Toolkit.Types;
 
 type
   TFileOpsIpcMessage = class
@@ -25,19 +25,19 @@ type
     ApplyAll    : Boolean;
     BytesCopied : Int64;
     TotalBytes  : Int64;
-    Speed       : Double;
-    Eta         : Integer;
+    Speed       : Float64;
+    Eta         : Int32;
     CurrentFile : string;
     Status      : string;
     Success     : Boolean;
     Error       : string;
-    Count       : Integer;
+    Count       : Int32;
 
     constructor Create();
     destructor Destroy(); override;
 
     function ToJSON(): string;
-    class function FromJSON(const AStr: string): TFileOpsIpcMessage;
+    static function FromJSON(const AStr: string): TFileOpsIpcMessage;
   end;
 
   TFileOpsIpcMessageEvent = procedure(Sender: TObject; AClientFd: cint; AMsg: TFileOpsIpcMessage) of object;
@@ -47,13 +47,13 @@ type
   private
     FSocket     : cint;
     FBound      : Boolean;
-    FClients    : TFPList; // list of PtrInt (file descriptors)
-    FBuffers    : TFPList; // list of TStringList (per-client receive line buffer)
+    FClients    : TList<cint>;
+    FBuffers    : TList<string>;
     FSockName   : string;
     FLastCompleteMsg: string;
     FOnMessage  : TFileOpsIpcMessageEvent;
 
-    procedure CloseClient(AIndex: Integer);
+    procedure CloseClient(AIndex: Int32);
   public
     constructor Create(const ACustomName: string = '');
     destructor Destroy(); override;
@@ -99,9 +99,127 @@ function GetAbstractOpsSocketName(): string;
 
 implementation
 
+const
+  AF_UNIX      = 1;
+  SOCK_STREAM  = 1;
+  F_GETFL      = 3;
+  F_SETFL      = 4;
+  O_NONBLOCK   = $0800;
+  O_WRONLY     = 1;
+  O_CREAT      = $0040;
+  O_APPEND     = $0400;
+  MSG_NOSIGNAL = $4000;
+  POLLIN       = 1;
+  SIGPIPE      = 13;
+  SIG_IGN      = 1;
+
+type
+  TSockAddrUn = packed record
+    sun_family : UInt16;
+    sun_path   : array[0..107] of Byte;
+  end;
+
+  TPollFd = packed record
+    fd      : cint;
+    events  : cint16;
+    revents : cint16;
+  end;
+
+function c_getuid(): cuint32; external 'c' name 'getuid';
+function c_signal(sig: cint; handler: Int64): Int64; external 'c' name 'signal';
+function c_socket(domain, stype, protocol: cint): cint; external 'c' name 'socket';
+function c_bind(fd: cint; addr: Pointer; addrlen: cuint32): cint; external 'c' name 'bind';
+function c_listen(fd, backlog: cint): cint; external 'c' name 'listen';
+function c_accept(fd: cint; addr: Pointer; addrlen: Pointer): cint; external 'c' name 'accept';
+function c_connect(fd: cint; addr: Pointer; addrlen: cuint32): cint; external 'c' name 'connect';
+function c_send(fd: cint; buf: Pointer; len: csize_t; flags: cint): cssize_t; external 'c' name 'send';
+function c_recv(fd: cint; buf: Pointer; len: csize_t; flags: cint): cssize_t; external 'c' name 'recv';
+function c_fcntl(fd, cmd, arg: cint): cint; external 'c' name 'fcntl';
+function c_poll(fds: Pointer; nfds: csize_t; timeout: cint): cint; external 'c' name 'poll';
+function c_close(fd: cint): cint; external 'c' name 'close';
+function c_fork(): cint; external 'c' name 'fork';
+function c_setsid(): cint; external 'c' name 'setsid';
+function c_open(path: PChar; flags: cint; mode: cuint32): cint; external 'c' name 'open';
+function c_dup2(oldfd, newfd: cint): cint; external 'c' name 'dup2';
+function c_execv(path: PChar; argv: Pointer): cint; external 'c' name 'execv';
+procedure c_exit(status: cint); external 'c' name '_exit';
+
 function GetAbstractOpsSocketName(): string;
 begin
-  Result := 'filesama-ops-' + IntToStr(fpGetUID());
+  Result := 'filesama-ops-' + IntToStr(Int64(c_getuid()));
+end;
+
+function BytesBufToString(const ABuf: array of Byte; ACount: Int32): string;
+var
+  sb: TStringBuilder;
+  i: Int32;
+begin
+  sb := TStringBuilder.Create();
+  try
+    for i := 0 to ACount - 1 do
+      sb.AppendByte(ABuf[i]);
+    Result := sb.ToString();
+  finally
+    sb.Free();
+  end;
+end;
+
+function JsonGetStr(AObj: TJSONObject; const AName, ADefault: string): string;
+var
+  d: TJSONData;
+begin
+  d := AObj.Find(AName);
+  if (d <> nil) and not d.IsNull() then
+    Result := d.AsString
+  else
+    Result := ADefault;
+end;
+
+function JsonGetInt64(AObj: TJSONObject; const AName: string; ADefault: Int64): Int64;
+var
+  d: TJSONData;
+begin
+  d := AObj.Find(AName);
+  if (d <> nil) and not d.IsNull() then
+    Result := d.AsInt64
+  else
+    Result := ADefault;
+end;
+
+function JsonGetFloat(AObj: TJSONObject; const AName: string; ADefault: Float64): Float64;
+var
+  d: TJSONData;
+begin
+  d := AObj.Find(AName);
+  if (d <> nil) and not d.IsNull() then
+    Result := d.AsFloat
+  else
+    Result := ADefault;
+end;
+
+function JsonGetBool(AObj: TJSONObject; const AName: string; ADefault: Boolean): Boolean;
+var
+  d: TJSONData;
+begin
+  d := AObj.Find(AName);
+  if (d <> nil) and not d.IsNull() then
+    Result := d.AsBoolean
+  else
+    Result := ADefault;
+end;
+
+procedure FillAbstractSockAddr(const ASockName: string; out AAddr: TSockAddrUn; out AAddrLen: cuint32);
+var
+  i, maxLen: Int32;
+begin
+  FillByte(AAddr, SizeOf(AAddr), 0);
+  AAddr.sun_family := AF_UNIX;
+  AAddr.sun_path[0] := 0; // Abstract namespace
+  maxLen := Length(ASockName);
+  if maxLen > 107 then maxLen := 107;
+  for i := 0 to maxLen - 1 do
+    AAddr.sun_path[1 + i] := Byte(ASockName[i]);
+  AAddrLen := cuint32(SizeOf(AAddr.sun_family) + 1 + maxLen);
 end;
 
 { TFileOpsIpcMessage }
@@ -123,7 +241,10 @@ end;
 destructor TFileOpsIpcMessage.Destroy();
 begin
   if Sources <> nil then
-    FreeAndNil(Sources);
+  begin
+    Sources.Free();
+    Sources := nil;
+  end;
   inherited Destroy();
 end;
 
@@ -131,7 +252,7 @@ function TFileOpsIpcMessage.ToJSON(): string;
 var
   obj: TJSONObject;
   arr: TJSONArray;
-  i: Integer;
+  i: Int32;
 begin
   obj := TJSONObject.Create();
   try
@@ -147,12 +268,12 @@ begin
     if BytesCopied > 0 then obj.Add('bytes', BytesCopied);
     if TotalBytes > 0 then obj.Add('total', TotalBytes);
     if Speed > 0.0 then obj.Add('speed', Speed);
-    if Eta > 0 then obj.Add('eta', Eta);
+    if Eta > 0 then obj.Add('eta', Int64(Eta));
     if CurrentFile <> '' then obj.Add('file', CurrentFile);
     if Status <> '' then obj.Add('status', Status);
     obj.Add('success', Success);
     if Error <> '' then obj.Add('error', Error);
-    if Count > 0 then obj.Add('count', Count);
+    if Count > 0 then obj.Add('count', Int64(Count));
 
     if (Sources <> nil) and (Sources.Count > 0) then
     begin
@@ -162,19 +283,19 @@ begin
       obj.Add('sources', arr);
     end;
 
-    Result := obj.AsJSON;
+    Result := obj.AsJSON();
   finally
     obj.Free();
   end;
 end;
 
-class function TFileOpsIpcMessage.FromJSON(const AStr: string): TFileOpsIpcMessage;
+static function TFileOpsIpcMessage.FromJSON(const AStr: string): TFileOpsIpcMessage;
 var
   parser: TJSONParser;
-  data: TJSONData;
+  data, srcNode: TJSONData;
   obj: TJSONObject;
   arr: TJSONArray;
-  i: Integer;
+  i: Int32;
 begin
   Result := TFileOpsIpcMessage.Create();
   if Trim(AStr) = '' then Exit;
@@ -187,28 +308,29 @@ begin
         if (data <> nil) and (data.JSONType = jtObject) then
         begin
           obj := TJSONObject(data);
-          Result.Cmd := obj.Get('cmd', '');
-          Result.Evt := obj.Get('event', '');
-          Result.Id := obj.Get('id', '');
-          Result.OpType := obj.Get('op_type', '');
-          Result.Destination := obj.Get('destination', '');
-          Result.Collision := obj.Get('collision', 'prompt');
-          Result.Action := obj.Get('action', '');
-          Result.Resolution := obj.Get('resolution', '');
-          Result.ApplyAll := obj.Get('apply_all', False);
-          Result.BytesCopied := obj.Get('bytes', Int64(0));
-          Result.TotalBytes := obj.Get('total', Int64(0));
-          Result.Speed := obj.Get('speed', 0.0);
-          Result.Eta := obj.Get('eta', 0);
-          Result.CurrentFile := obj.Get('file', '');
-          Result.Status := obj.Get('status', '');
-          Result.Success := obj.Get('success', True);
-          Result.Error := obj.Get('error', '');
-          Result.Count := obj.Get('count', 0);
+          Result.Cmd := JsonGetStr(obj, 'cmd', '');
+          Result.Evt := JsonGetStr(obj, 'event', '');
+          Result.Id := JsonGetStr(obj, 'id', '');
+          Result.OpType := JsonGetStr(obj, 'op_type', '');
+          Result.Destination := JsonGetStr(obj, 'destination', '');
+          Result.Collision := JsonGetStr(obj, 'collision', 'prompt');
+          Result.Action := JsonGetStr(obj, 'action', '');
+          Result.Resolution := JsonGetStr(obj, 'resolution', '');
+          Result.ApplyAll := JsonGetBool(obj, 'apply_all', False);
+          Result.BytesCopied := JsonGetInt64(obj, 'bytes', 0);
+          Result.TotalBytes := JsonGetInt64(obj, 'total', 0);
+          Result.Speed := JsonGetFloat(obj, 'speed', 0.0);
+          Result.Eta := Int32(JsonGetInt64(obj, 'eta', 0));
+          Result.CurrentFile := JsonGetStr(obj, 'file', '');
+          Result.Status := JsonGetStr(obj, 'status', '');
+          Result.Success := JsonGetBool(obj, 'success', True);
+          Result.Error := JsonGetStr(obj, 'error', '');
+          Result.Count := Int32(JsonGetInt64(obj, 'count', 0));
 
-          if obj.IndexOfName('sources') >= 0 then
+          srcNode := obj.Find('sources');
+          if (srcNode <> nil) and (srcNode.JSONType = jtArray) then
           begin
-            arr := obj.Arrays['sources'];
+            arr := TJSONArray(srcNode);
             for i := 0 to arr.Count - 1 do
               Result.Sources.Add(arr.Strings[i]);
           end;
@@ -232,8 +354,8 @@ begin
   inherited Create();
   FSocket := -1;
   FBound := False;
-  FClients := TFPList.Create();
-  FBuffers := TFPList.Create();
+  FClients := TList<cint>.Create();
+  FBuffers := TList<string>.Create();
   if ACustomName <> '' then
     FSockName := ACustomName
   else
@@ -244,83 +366,80 @@ destructor TFileOpsIpcServer.Destroy();
 begin
   Stop();
   if FClients <> nil then
-    FreeAndNil(FClients);
+  begin
+    FClients.Free();
+    FClients := nil;
+  end;
   if FBuffers <> nil then
-    FreeAndNil(FBuffers);
+  begin
+    FBuffers.Free();
+    FBuffers := nil;
+  end;
   inherited Destroy();
 end;
 
 function TFileOpsIpcServer.Start(): Boolean;
 var
-  addr: sockaddr_un;
-  addrLen: tsocklen;
+  addr: TSockAddrUn;
+  addrLen: cuint32;
   flags: cint;
 begin
   Result := False;
   if FBound then Exit(True);
 
-  {$IFDEF UNIX}
-  fpSignal(SIGPIPE, SignalHandler(SIG_IGN));
-  {$ENDIF}
+  c_signal(SIGPIPE, SIG_IGN);
 
-  FSocket := fpSocket(AF_UNIX, SOCK_STREAM, 0);
+  FSocket := c_socket(AF_UNIX, SOCK_STREAM, 0);
   if FSocket < 0 then Exit(False);
 
-  FillChar(addr, SizeOf(addr), 0);
-  addr.sun_family := AF_UNIX;
-  addr.sun_path[0] := #0; // Abstract namespace
-  Move(FSockName[1], addr.sun_path[1], Length(FSockName));
-  addrLen := SizeOf(addr.sun_family) + 1 + Length(FSockName);
+  FillAbstractSockAddr(FSockName, addr, addrLen);
 
-  if fpBind(FSocket, @addr, addrLen) <> 0 then
+  if c_bind(FSocket, @addr, addrLen) <> 0 then
   begin
-    fpClose(FSocket);
+    c_close(FSocket);
     FSocket := -1;
     Exit(False);
   end;
 
-  if fpListen(FSocket, 16) <> 0 then
+  if c_listen(FSocket, 16) <> 0 then
   begin
-    fpClose(FSocket);
+    c_close(FSocket);
     FSocket := -1;
     Exit(False);
   end;
 
   // Make non-blocking
-  flags := fpFcntl(FSocket, F_GETFL, 0);
+  flags := c_fcntl(FSocket, F_GETFL, 0);
   if flags >= 0 then
-    fpFcntl(FSocket, F_SETFL, flags or O_NONBLOCK);
+    c_fcntl(FSocket, F_SETFL, flags or O_NONBLOCK);
 
   FBound := True;
   Result := True;
 end;
 
-procedure TFileOpsIpcServer.CloseClient(AIndex: Integer);
+procedure TFileOpsIpcServer.CloseClient(AIndex: Int32);
 var
   fd: cint;
-  sList: TStringList;
 begin
   if (AIndex >= 0) and (AIndex < FClients.Count) then
   begin
-    fd := cint(PtrInt(FClients[AIndex]));
-    fpClose(fd);
+    fd := FClients[AIndex];
+    c_close(fd);
     FClients.Delete(AIndex);
-    sList := TStringList(FBuffers[AIndex]);
-    sList.Free();
     FBuffers.Delete(AIndex);
   end;
 end;
 
 procedure TFileOpsIpcServer.Stop();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := FClients.Count - 1 downto 0 do
     CloseClient(i);
 
   if FSocket >= 0 then
   begin
-    fpClose(FSocket);
+    c_close(FSocket);
     FSocket := -1;
   end;
   FBound := False;
@@ -328,80 +447,56 @@ end;
 
 procedure TFileOpsIpcServer.Poll();
 var
-  rfds: TFDSet;
-  tv: TimeVal;
-  maxFd, i, ret: Integer;
+  pfds: array of TPollFd;
+  nFds, i, ret: Int32;
   clientFd: cint;
-  buf: array[0..4095] of Char;
-  bytesRead: TSsize;
-  sList: TStringList;
+  flags: cint;
+  buf: array[0..4095] of Byte;
+  bytesRead: cssize_t;
   accText, lineStr: string;
-  nlPos: Integer;
+  nlPos: Int32;
   msg: TFileOpsIpcMessage;
 begin
   if not FBound or (FSocket < 0) then Exit;
 
-  fpFD_ZERO(rfds);
-  fpFD_SET(FSocket, rfds);
-  maxFd := FSocket;
+  nFds := 1 + FClients.Count;
+  SetLength(pfds, nFds);
+  pfds[0].fd := FSocket;
+  pfds[0].events := POLLIN;
+  pfds[0].revents := 0;
 
   for i := 0 to FClients.Count - 1 do
   begin
-    clientFd := cint(PtrInt(FClients[i]));
-    fpFD_SET(clientFd, rfds);
-    if clientFd > maxFd then
-      maxFd := clientFd;
+    pfds[1 + i].fd := FClients[i];
+    pfds[1 + i].events := POLLIN;
+    pfds[1 + i].revents := 0;
   end;
 
-  tv.tv_sec := 0;
-  tv.tv_usec := 0; // immediate non-blocking poll
-  ret := fpSelect(maxFd + 1, @rfds, nil, nil, @tv);
+  ret := c_poll(@pfds[0], csize_t(nFds), 0);
   if ret <= 0 then Exit;
 
-  // Check new incoming connections
-  if fpFD_ISSET(FSocket, rfds) <> 0 then
-  begin
-    clientFd := fpAccept(FSocket, nil, nil);
-    if clientFd >= 0 then
-    begin
-      // Non-blocking client
-      i := fpFcntl(clientFd, F_GETFL, 0);
-      if i >= 0 then
-        fpFcntl(clientFd, F_SETFL, i or O_NONBLOCK);
-      FClients.Add(Pointer(PtrInt(clientFd)));
-      FBuffers.Add(TStringList.Create());
-      if FLastCompleteMsg <> '' then
-        SendTo(clientFd, FLastCompleteMsg);
-    end;
-  end;
-
-  // Check read on clients
+  // Check read on existing clients (reverse order so CloseClient indices stay valid)
   for i := FClients.Count - 1 downto 0 do
   begin
-    clientFd := cint(PtrInt(FClients[i]));
-    if fpFD_ISSET(clientFd, rfds) <> 0 then
+    if (pfds[1 + i].revents and POLLIN) <> 0 then
     begin
-      bytesRead := fpRecv(clientFd, @buf[0], SizeOf(buf) - 1, 0);
+      clientFd := FClients[i];
+      bytesRead := c_recv(clientFd, @buf[0], SizeOf(buf), 0);
       if bytesRead <= 0 then
       begin
         CloseClient(i);
         Continue;
       end;
 
-      buf[bytesRead] := #0;
-      sList := TStringList(FBuffers[i]);
-      if sList.Count = 0 then
-        sList.Add('');
-      accText := sList[0] + string(buf);
+      accText := FBuffers[i] + BytesBufToString(buf, Int32(bytesRead));
 
-      // Process newline-separated lines
       repeat
         nlPos := Pos(#10, accText);
-        if nlPos > 0 then
+        if nlPos >= 0 then
         begin
-          lineStr := Copy(accText, 1, nlPos - 1);
-          Delete(accText, 1, nlPos);
-          if (Length(lineStr) > 0) and (lineStr[Length(lineStr)] = #13) then
+          lineStr := Copy(accText, 0, nlPos);
+          Delete(accText, 0, nlPos + 1);
+          if (Length(lineStr) > 0) and (lineStr[Length(lineStr) - 1] = 13) then
             SetLength(lineStr, Length(lineStr) - 1);
 
           lineStr := Trim(lineStr);
@@ -416,35 +511,49 @@ begin
             end;
           end;
         end;
-      until nlPos <= 0;
+      until nlPos < 0;
 
-      sList[0] := accText;
+      FBuffers[i] := accText;
+    end;
+  end;
+
+  // Check new incoming connections
+  if (pfds[0].revents and POLLIN) <> 0 then
+  begin
+    clientFd := c_accept(FSocket, nil, nil);
+    if clientFd >= 0 then
+    begin
+      flags := c_fcntl(clientFd, F_GETFL, 0);
+      if flags >= 0 then
+        c_fcntl(clientFd, F_SETFL, flags or O_NONBLOCK);
+      FClients.Add(clientFd);
+      FBuffers.Add('');
+      if FLastCompleteMsg <> '' then
+        SendTo(clientFd, FLastCompleteMsg);
     end;
   end;
 end;
 
 procedure TFileOpsIpcServer.SendTo(AClientFd: cint; const ALine: string);
-const
-  MSG_NOSIGNAL = $4000;
 var
   payload: string;
 begin
   if AClientFd < 0 then Exit;
   payload := ALine + #10;
-  fpSend(AClientFd, @payload[1], Length(payload), MSG_NOSIGNAL);
+  c_send(AClientFd, PChar(payload), csize_t(Length(payload)), MSG_NOSIGNAL);
 end;
 
 procedure TFileOpsIpcServer.Broadcast(const ALine: string);
 var
-  i: Integer;
+  i: Int32;
   clientFd: cint;
 begin
-  if Pos('"complete"', ALine) > 0 then
+  if Pos('"complete"', ALine) >= 0 then
     FLastCompleteMsg := ALine;
 
   for i := FClients.Count - 1 downto 0 do
   begin
-    clientFd := cint(PtrInt(FClients[i]));
+    clientFd := FClients[i];
     SendTo(clientFd, ALine);
   end;
 end;
@@ -471,33 +580,27 @@ end;
 
 function TFileOpsIpcClient.Connect(): Boolean;
 var
-  addr: sockaddr_un;
-  addrLen: tsocklen;
+  addr: TSockAddrUn;
+  addrLen: cuint32;
 begin
   Result := False;
   if FConnected then Exit(True);
 
-  {$IFDEF UNIX}
-  fpSignal(SIGPIPE, SignalHandler(SIG_IGN));
-  {$ENDIF}
+  c_signal(SIGPIPE, SIG_IGN);
 
-  FSocket := fpSocket(AF_UNIX, SOCK_STREAM, 0);
+  FSocket := c_socket(AF_UNIX, SOCK_STREAM, 0);
   if FSocket < 0 then Exit(False);
 
-  FillChar(addr, SizeOf(addr), 0);
-  addr.sun_family := AF_UNIX;
-  addr.sun_path[0] := #0;
-  Move(FSockName[1], addr.sun_path[1], Length(FSockName));
-  addrLen := SizeOf(addr.sun_family) + 1 + Length(FSockName);
+  FillAbstractSockAddr(FSockName, addr, addrLen);
 
-  if fpConnect(FSocket, @addr, addrLen) = 0 then
+  if c_connect(FSocket, @addr, addrLen) = 0 then
   begin
     FConnected := True;
     Result := True;
   end
   else
   begin
-    fpClose(FSocket);
+    c_close(FSocket);
     FSocket := -1;
   end;
 end;
@@ -506,21 +609,30 @@ procedure TFileOpsIpcClient.Disconnect();
 begin
   if FSocket >= 0 then
   begin
-    fpClose(FSocket);
+    c_close(FSocket);
     FSocket := -1;
   end;
   FConnected := False;
   FRcvBuffer := '';
 end;
 
+function SafeReadSelfExe(): string;
+begin
+  try
+    Result := ReadSymlink('/proc/self/exe');
+  except
+    Result := '';
+  end;
+end;
+
 function TFileOpsIpcClient.EnsureServerRunning(const AAppPath: string = ''): Boolean;
 var
-  binPath: string;
-  pid: TPid;
+  binPath, selfExe, selfDir: string;
+  pid: cint;
   argv: array[0..2] of PChar;
   arg0, arg1: string;
-  i: Integer;
-  devNull: cint;
+  i: Int32;
+  devNull, fd: cint;
 begin
   if Connect() then Exit(True);
 
@@ -528,17 +640,19 @@ begin
     binPath := AAppPath
   else
   begin
-    binPath := fpReadLink('/proc/self/exe');
+    selfExe := SafeReadSelfExe();
+    binPath := selfExe;
     if (binPath = '') or not FileExists(binPath) or (ExtractFileName(binPath) <> 'filesama') then
       binPath := ParamStr(0);
     if (binPath <> '') and (not FileExists(binPath) or (ExtractFileName(binPath) <> 'filesama')) then
       binPath := ExpandFileName(binPath);
     if (ExtractFileName(binPath) <> 'filesama') or not FileExists(binPath) then
     begin
-      if FileExists(ExtractFilePath(fpReadLink('/proc/self/exe')) + 'target/filesama') then
-        binPath := ExtractFilePath(fpReadLink('/proc/self/exe')) + 'target/filesama'
-      else if FileExists(ExtractFilePath(fpReadLink('/proc/self/exe')) + 'filesama') then
-        binPath := ExtractFilePath(fpReadLink('/proc/self/exe')) + 'filesama'
+      selfDir := ExtractFilePath(selfExe);
+      if (selfDir <> '') and FileExists(selfDir + 'target/filesama') then
+        binPath := selfDir + 'target/filesama'
+      else if (selfDir <> '') and FileExists(selfDir + 'filesama') then
+        binPath := selfDir + 'filesama'
       else if FileExists('/home/afumi/Documents/projects/kirana/filesama/target/filesama') then
         binPath := '/home/afumi/Documents/projects/kirana/filesama/target/filesama';
     end;
@@ -553,19 +667,23 @@ begin
   argv[1] := PChar(arg1);
   argv[2] := nil;
 
-  pid := fpFork();
+  pid := c_fork();
   if pid = 0 then
   begin
+    c_setsid();
     // In child process: redirect output to log file for diagnosis
-    devNull := fpOpen('/tmp/filesama-ops.log', O_WRONLY or O_CREAT or O_APPEND, 438);
+    devNull := c_open(PChar('/tmp/filesama-ops.log'), O_WRONLY or O_CREAT or O_APPEND, 438);
     if devNull >= 0 then
     begin
-      fpDup2(devNull, 1);
-      fpDup2(devNull, 2);
-      if devNull > 2 then fpClose(devNull);
+      c_dup2(devNull, 0);
+      c_dup2(devNull, 1);
+      c_dup2(devNull, 2);
+      if devNull > 2 then c_close(devNull);
     end;
-    fpExecv(PChar(binPath), @argv[0]);
-    fpExit(127);
+    for fd := 3 to 255 do
+      c_close(fd);
+    c_execv(PChar(binPath), @argv[0]);
+    c_exit(127);
   end
   else if pid < 0 then
   begin
@@ -584,45 +702,38 @@ begin
 end;
 
 function TFileOpsIpcClient.SendLine(const ALine: string): Boolean;
-const
-  MSG_NOSIGNAL = $4000;
 var
   payload: string;
 begin
   Result := False;
   if not FConnected or (FSocket < 0) then Exit(False);
   payload := ALine + #10;
-  Result := fpSend(FSocket, @payload[1], Length(payload), MSG_NOSIGNAL) = Length(payload);
+  Result := c_send(FSocket, PChar(payload), csize_t(Length(payload)), MSG_NOSIGNAL) = cssize_t(Length(payload));
   if not Result then
     Disconnect();
 end;
 
 function TFileOpsIpcClient.ReadMessage(out AMsg: TFileOpsIpcMessage): Boolean;
 var
-  rfds: TFDSet;
-  tv: TimeVal;
-  buf: array[0..2047] of Char;
-  bytesRead: TSsize;
-  nlPos: Integer;
+  pfd: TPollFd;
+  buf: array[0..2047] of Byte;
+  bytesRead: cssize_t;
+  nlPos: Int32;
   lineStr: string;
 begin
   AMsg := nil;
   Result := False;
   if not FConnected or (FSocket < 0) then Exit(False);
 
-  fpFD_ZERO(rfds);
-  fpFD_SET(FSocket, rfds);
-  tv.tv_sec := 0;
-  tv.tv_usec := 0;
+  pfd.fd := FSocket;
+  pfd.events := POLLIN;
+  pfd.revents := 0;
 
-  if fpSelect(FSocket + 1, @rfds, nil, nil, @tv) > 0 then
+  if c_poll(@pfd, 1, 0) > 0 then
   begin
-    bytesRead := fpRecv(FSocket, @buf[0], SizeOf(buf) - 1, 0);
+    bytesRead := c_recv(FSocket, @buf[0], SizeOf(buf), 0);
     if bytesRead > 0 then
-    begin
-      buf[bytesRead] := #0;
-      FRcvBuffer := FRcvBuffer + string(buf);
-    end
+      FRcvBuffer := FRcvBuffer + BytesBufToString(buf, Int32(bytesRead))
     else if bytesRead = 0 then
     begin
       Disconnect();
@@ -631,11 +742,11 @@ begin
   end;
 
   nlPos := Pos(#10, FRcvBuffer);
-  if nlPos > 0 then
+  if nlPos >= 0 then
   begin
-    lineStr := Copy(FRcvBuffer, 1, nlPos - 1);
-    Delete(FRcvBuffer, 1, nlPos);
-    if (Length(lineStr) > 0) and (lineStr[Length(lineStr)] = #13) then
+    lineStr := Copy(FRcvBuffer, 0, nlPos);
+    Delete(FRcvBuffer, 0, nlPos + 1);
+    if (Length(lineStr) > 0) and (lineStr[Length(lineStr) - 1] = 13) then
       SetLength(lineStr, Length(lineStr) - 1);
 
     lineStr := Trim(lineStr);
@@ -651,7 +762,7 @@ function TFileOpsIpcClient.EnqueueOperation(const AOpType: string; const ASource
   const ADestination: string; const ACollision: string = 'prompt'): string;
 var
   msg: TFileOpsIpcMessage;
-  i: Integer;
+  i: Int32;
 begin
   Result := '';
   if not EnsureServerRunning() then Exit('');
@@ -659,7 +770,7 @@ begin
   msg := TFileOpsIpcMessage.Create();
   try
     msg.Cmd := 'enqueue';
-    msg.Id := 'job-' + IntToStr(GetTickCount64()) + '-' + IntToStr(Random(100000));
+    msg.Id := 'job-' + IntToStr(Int64(GetTickCount64())) + '-' + IntToStr(Random(100000));
     msg.OpType := AOpType;
     msg.Destination := ADestination;
     msg.Collision := ACollision;

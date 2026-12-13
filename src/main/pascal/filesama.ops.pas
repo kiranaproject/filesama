@@ -3,12 +3,11 @@
 
 unit FileSama.Ops;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, StrUtils, BaseUnix, ctypes, Process, Floria.Toolkit,
+  Classes, SysUtils, StrUtils, DateUtils, Generics.Collections, IO.Files, IO.Process,
+  Floria.DynLib, Floria.Toolkit, Floria.Toolkit.Types,
   FileSama.Ops.Ipc;
 
 type
@@ -47,7 +46,7 @@ function  UriToPath(const AUri: string): string;
 procedure SetFileClipboard(const APaths: array of string; ACut: Boolean);
 function  HasFileClipboard(): Boolean;
 function  GetFileClipboard(out APaths: TStringArray; out AIsCut: Boolean): Boolean;
-function  PasteClipboard(const ADestDir: string): Integer;
+function  PasteClipboard(const ADestDir: string): Int32;
 function  PasteClipboardAsync(const ADestDir: string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
 function  TrashItemsAsync(const APaths: array of string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
 function  DeleteItemsAsync(const APaths: array of string; out AJobId: string; AClient: TFileOpsIpcClient = nil): Boolean;
@@ -63,9 +62,9 @@ function  IsTrashPath(const APath: string): Boolean;
 function  GetTrashInfoOriginalPath(const AInfoFile: string): string;
 function  TrashItem(const APath: string): Boolean;
 function  RestoreTrashItem(const ATrashedFilePath: string; out ARestoredPath: string): Boolean;
-function  RestoreTrashItems(const APaths: array of string): Integer;
+function  RestoreTrashItems(const APaths: array of string): Int32;
 function  DeletePermanently(const APath: string): Boolean;
-function  GetTrashItemCount(): Integer;
+function  GetTrashItemCount(): Int32;
 function  EmptyTrash(): Boolean;
 
 procedure LaunchFile(const APath: string);
@@ -78,8 +77,6 @@ function  GetStorageDevices(): TStorageDeviceArray;
 function  MountBlockDevice(const ADevPath: string; out AMountPath: string): Boolean;
 
 implementation
-
-function libc_system(cmd: PChar): cint; cdecl; external 'c' name 'system';
 
 type
   TStatVFS = record
@@ -97,7 +94,31 @@ type
     __f_spare : array[0..5] of cint;
   end;
 
-function statvfs(path: PChar; var buf: TStatVFS): cint; cdecl; external 'c' name 'statvfs';
+  TLinuxStatBuf = array[0..143] of Byte;
+  PUInt64 = ^UInt64;
+
+function libc_system(cmd: PChar): cint; external 'c' name 'system';
+function c_statvfs(path: PChar; var buf: TStatVFS): cint; external 'c' name 'statvfs';
+function c_stat(path: PChar; buf: Pointer): cint; external 'c' name 'stat';
+
+function LastDotPos(const S: string): Int32;
+var
+  i: Int32;
+begin
+  for i := Length(S) - 1 downto 0 do
+  begin
+    if S[i] = Ord('.') then
+      Exit(i);
+  end;
+  Result := -1;
+end;
+
+function CleanPathSlashes(const APath: string): string;
+begin
+  Result := APath;
+  while (Length(Result) > 1) and (Result[Length(Result) - 1] = Ord('/')) do
+    SetLength(Result, Length(Result) - 1);
+end;
 
 function GetHomeDir(): string;
 begin
@@ -169,12 +190,8 @@ function GetParentPath(const APath: string): string;
 var
   p: string;
 begin
-  p := Trim(APath);
-  while (Length(p) > 1) and (p[Length(p)] = '/') do
-    Delete(p, Length(p), 1);
-  Result := ExtractFilePath(p);
-  while (Length(Result) > 1) and (Result[Length(Result)] = '/') do
-    Delete(Result, Length(Result), 1);
+  p := CleanPathSlashes(Trim(APath));
+  Result := CleanPathSlashes(ExtractFilePath(p));
   if Result = '' then
     Result := '/';
 end;
@@ -184,10 +201,10 @@ var
   home: string;
 begin
   home := GetHomeDir();
-  if (APath = home) then
+  if APath = home then
     Result := '~'
-  else if (Pos(home + '/', APath) = 1) then
-    Result := '~/' + Copy(APath, Length(home) + 2, MaxInt)
+  else if StartsStr(home + '/', APath) then
+    Result := '~/' + Copy(APath, Length(home) + 1, Length(APath) - Length(home) - 1)
   else
     Result := APath;
 end;
@@ -200,8 +217,8 @@ const
   GB = 1024 * 1024 * 1024;
   MB = 1024 * 1024;
 begin
-  FillChar(buf, SizeOf(buf), 0);
-  if statvfs(PChar(APath), buf) = 0 then
+  FillByte(buf, SizeOf(buf), 0);
+  if c_statvfs(PChar(APath), buf) = 0 then
   begin
     freeBytes := Int64(buf.f_bavail) * Int64(buf.f_frsize);
     if freeBytes >= GB then
@@ -218,7 +235,6 @@ var
   cmd: string;
 begin
   if not FileExists(APath) and not DirectoryExists(APath) then Exit;
-  // Use xdg-open in background
   cmd := 'xdg-open "' + APath + '" >/dev/null 2>&1 &';
   libc_system(PChar(cmd));
 end;
@@ -227,7 +243,6 @@ procedure LaunchTerminalAt(const APath: string);
 var
   cmd: string;
 begin
-  // Try consolesama if installed, else fallback to standard X11 terminal
   if FileExists('/home/afumi/Documents/projects/kirana/consolesama/target/consolesama') then
     cmd := 'cd "' + APath + '" && /home/afumi/Documents/projects/kirana/consolesama/target/consolesama >/dev/null 2>&1 &'
   else
@@ -239,19 +254,30 @@ function CreateNewFolder(const AParentPath, AFolderName: string): Boolean;
 var
   target: string;
 begin
-  target := AParentPath;
-  if (Length(target) > 0) and (target[Length(target)] <> '/') then
-    target := target + '/';
-  target := target + AFolderName;
-  Result := CreateDir(target);
+  target := IncludeTrailingPathDelimiter(AParentPath) + AFolderName;
+  Result := ForceDirectories(target);
 end;
 
 function DeleteItem(const APath: string): Boolean;
 begin
   if DirectoryExists(APath) then
-    Result := RemoveDir(APath)
+  begin
+    try
+      DeleteTree(APath);
+      Result := True;
+    except
+      Result := False;
+    end;
+  end
   else if FileExists(APath) then
-    Result := DeleteFile(APath)
+  begin
+    try
+      DeleteFile(APath);
+      Result := not FileExists(APath);
+    except
+      Result := False;
+    end;
+  end
   else
     Result := False;
 end;
@@ -263,41 +289,45 @@ end;
 
 function PathToUri(const APath: string): string;
 var
-  i: Integer;
-  c: Char;
+  i: Int32;
+  b: Byte;
 begin
   Result := 'file://';
-  for i := 1 to Length(APath) do
+  for i := 0 to Length(APath) - 1 do
   begin
-    c := APath[i];
-    if c in ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~', '/'] then
-      Result := Result + c
+    b := Byte(APath[i]);
+    if ((b >= Ord('A')) and (b <= Ord('Z'))) or
+       ((b >= Ord('a')) and (b <= Ord('z'))) or
+       ((b >= Ord('0')) and (b <= Ord('9'))) or
+       (b = Ord('-')) or (b = Ord('_')) or (b = Ord('.')) or
+       (b = Ord('~')) or (b = Ord('/')) then
+      Result := Result + Chr(b)
     else
-      Result := Result + '%' + IntToHex(Ord(c), 2);
+      Result := Result + '%' + IntToHex(Int64(b), 2);
   end;
 end;
 
 function UriToPath(const AUri: string): string;
 var
   s: string;
-  i, codeVal: Integer;
+  i, codeVal: Int32;
   hexStr: string;
 begin
   s := Trim(AUri);
-  if Pos('file://localhost/', s) = 1 then
-    s := Copy(s, 17, MaxInt)
-  else if Pos('file://localhost', s) = 1 then
-    s := Copy(s, 17, MaxInt)
-  else if Pos('file:///', s) = 1 then
-    s := Copy(s, 8, MaxInt)
-  else if Pos('file://', s) = 1 then
-    s := Copy(s, 8, MaxInt);
+  if StartsStr('file://localhost/', s) then
+    s := Copy(s, 16, Length(s) - 16)
+  else if StartsStr('file://localhost', s) then
+    s := Copy(s, 16, Length(s) - 16)
+  else if StartsStr('file:///', s) then
+    s := Copy(s, 7, Length(s) - 7)
+  else if StartsStr('file://', s) then
+    s := Copy(s, 7, Length(s) - 7);
 
   Result := '';
-  i := 1;
-  while i <= Length(s) do
+  i := 0;
+  while i < Length(s) do
   begin
-    if (s[i] = '%') and (i + 2 <= Length(s)) then
+    if (s[i] = Ord('%')) and (i + 2 < Length(s)) then
     begin
       hexStr := '$' + Copy(s, i + 1, 2);
       codeVal := StrToIntDef(hexStr, -1);
@@ -308,7 +338,7 @@ begin
         Continue;
       end;
     end;
-    Result := Result + s[i];
+    Result := Result + Chr(s[i]);
     Inc(i);
   end;
 end;
@@ -316,7 +346,7 @@ end;
 procedure SetFileClipboard(const APaths: array of string; ACut: Boolean);
 var
   payload: string;
-  i: Integer;
+  i: Int32;
 begin
   if Length(APaths) = 0 then Exit;
   if ACut then
@@ -338,15 +368,15 @@ var
   clip: string;
 begin
   clip := Trim(FtApp().ClipboardText);
-  Result := (Pos('copy' + #10, clip) = 1) or (Pos('copy' + #13#10, clip) = 1) or
-            (Pos('cut' + #10, clip) = 1) or (Pos('cut' + #13#10, clip) = 1);
+  Result := StartsStr('copy' + #10, clip) or StartsStr('copy' + #13#10, clip) or
+            StartsStr('cut' + #10, clip) or StartsStr('cut' + #13#10, clip);
 end;
 
 function GetFileClipboard(out APaths: TStringArray; out AIsCut: Boolean): Boolean;
 var
-  lines: TStringList;
+  lines: TList<string>;
   clip, firstLine, uriLine, pathStr: string;
-  i: Integer;
+  i: Int32;
 begin
   SetLength(APaths, 0);
   AIsCut := False;
@@ -355,9 +385,8 @@ begin
   clip := Trim(FtApp().ClipboardText);
   if clip = '' then Exit;
 
-  lines := TStringList.Create();
+  lines := SplitLines(clip);
   try
-    lines.Text := clip;
     if lines.Count < 2 then Exit;
 
     firstLine := LowerCase(Trim(lines[0]));
@@ -389,13 +418,13 @@ end;
 function MakeUniqueDestination(const ADestDir, AFileName: string): string;
 var
   baseName, ext, candidate: string;
-  dotPos, counter: Integer;
+  dotPos, counter: Int32;
 begin
-  dotPos := RPos('.', AFileName);
-  if (dotPos > 1) and not DirectoryExists(ADestDir + '/' + AFileName) then
+  dotPos := LastDotPos(AFileName);
+  if (dotPos > 0) and not DirectoryExists(ADestDir + '/' + AFileName) then
   begin
-    baseName := Copy(AFileName, 1, dotPos - 1);
-    ext := Copy(AFileName, dotPos, MaxInt);
+    baseName := Copy(AFileName, 0, dotPos);
+    ext := Copy(AFileName, dotPos, Length(AFileName) - dotPos);
   end
   else
   begin
@@ -420,88 +449,41 @@ begin
 end;
 
 function CopyFileInternal(const ASrc, ADst: string): Boolean;
-var
-  srcStream, dstStream: TFileStream;
 begin
-  Result := False;
   try
-    srcStream := TFileStream.Create(ASrc, fmOpenRead or fmShareDenyNone);
-    try
-      dstStream := TFileStream.Create(ADst, fmCreate);
-      try
-        dstStream.CopyFrom(srcStream, srcStream.Size);
-        Result := True;
-      finally
-        dstStream.Free();
-      end;
-    finally
-      srcStream.Free();
-    end;
+    CopyFile(ASrc, ADst, True, True);
+    Result := True;
   except
     Result := False;
   end;
 end;
 
 function CopyDirectoryInternal(const ASrc, ADst: string): Boolean;
-var
-  rec: TSearchRec;
-  srcItem, dstItem: string;
 begin
-  Result := CreateDir(ADst);
-  if not Result and not DirectoryExists(ADst) then Exit(False);
-
-  if FindFirst(ASrc + '/*', faAnyFile, rec) = 0 then
-  begin
-    try
-      repeat
-        if (rec.Name = '.') or (rec.Name = '..') then Continue;
-        srcItem := ASrc + '/' + rec.Name;
-        dstItem := ADst + '/' + rec.Name;
-        if (rec.Attr and faDirectory) <> 0 then
-          CopyDirectoryInternal(srcItem, dstItem)
-        else
-          CopyFileInternal(srcItem, dstItem);
-      until FindNext(rec) <> 0;
-    finally
-      FindClose(rec);
-    end;
+  try
+    CopyTree(ASrc, ADst, True);
+    Result := True;
+  except
+    Result := False;
   end;
-  Result := True;
 end;
 
 function DeletePermanently(const APath: string): Boolean;
-var
-  rec: TSearchRec;
-  itemPath: string;
 begin
-  Result := False;
-  if DirectoryExists(APath) then
-  begin
-    if FindFirst(APath + '/*', faAnyFile, rec) = 0 then
-    begin
-      try
-        repeat
-          if (rec.Name = '.') or (rec.Name = '..') then Continue;
-          itemPath := APath + '/' + rec.Name;
-          DeletePermanently(itemPath);
-        until FindNext(rec) <> 0;
-      finally
-        FindClose(rec);
-      end;
-    end;
-    Result := RemoveDir(APath);
-  end
-  else if FileExists(APath) then
-    Result := DeleteFile(APath);
+  try
+    DeleteTree(APath);
+    Result := True;
+  except
+    Result := False;
+  end;
 end;
 
 function TrashItem(const APath: string): Boolean;
 var
   filesDir, infoDir: string;
   fileName, destFile, infoFile, baseName, ext: string;
-  counter, dotPos: Integer;
-  infoContent: string;
-  infoList: TStringList;
+  counter, dotPos: Int32;
+  infoContent, dtStr: string;
 begin
   Result := False;
   if not FileExists(APath) and not DirectoryExists(APath) then Exit;
@@ -513,11 +495,11 @@ begin
   ForceDirectories(infoDir);
 
   fileName := ExtractFileName(APath);
-  dotPos := RPos('.', fileName);
-  if (dotPos > 1) and not DirectoryExists(APath) then
+  dotPos := LastDotPos(fileName);
+  if (dotPos > 0) and not DirectoryExists(APath) then
   begin
-    baseName := Copy(fileName, 1, dotPos - 1);
-    ext := Copy(fileName, dotPos, MaxInt);
+    baseName := Copy(fileName, 0, dotPos);
+    ext := Copy(fileName, dotPos, Length(fileName) - dotPos);
   end
   else
   begin
@@ -538,7 +520,6 @@ begin
   // Move the item into files/
   if not RenameFile(APath, destFile) then
   begin
-    // If cross-filesystem move fails, try copy + delete
     if DirectoryExists(APath) then
     begin
       if not CopyDirectoryInternal(APath, destFile) then Exit(False);
@@ -551,47 +532,45 @@ begin
     end;
   end;
 
-  // Write .trashinfo metadata
+  dtStr := InstantNow().ToLocalDateTime(SystemOffset()).ToString();
   infoContent := '[Trash Info]' + LineEnding +
                  'Path=' + APath + LineEnding +
-                 'DeletionDate=' + FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now) + LineEnding;
-
-  infoList := TStringList.Create();
+                 'DeletionDate=' + dtStr + LineEnding;
   try
-    infoList.Text := infoContent;
-    infoList.SaveToFile(infoFile);
+    FtWriteTextFile(infoFile, infoContent);
     Result := True;
-  finally
-    infoList.Free();
+  except
+    Result := False;
   end;
 end;
 
-function GetTrashItemCount(): Integer;
+function GetTrashItemCount(): Int32;
 var
-  rec: TSearchRec;
+  entries: TList<TDirEntry>;
   fDir: string;
 begin
   Result := 0;
   fDir := GetTrashFilesDir();
   if not DirectoryExists(fDir) then Exit;
 
-  if FindFirst(fDir + '/*', faAnyFile, rec) = 0 then
-  begin
-    try
-      repeat
-        if (rec.Name <> '.') and (rec.Name <> '..') then
-          Inc(Result);
-      until FindNext(rec) <> 0;
-    finally
-      FindClose(rec);
-    end;
+  try
+    entries := ListDirectory(fDir);
+  except
+    entries := nil;
+  end;
+  if entries = nil then Exit;
+  try
+    Result := entries.Count;
+  finally
+    entries.Free();
   end;
 end;
 
 function EmptyTrash(): Boolean;
 var
   fDir, iDir: string;
-  rec: TSearchRec;
+  entries: TList<TDirEntry>;
+  i: Int32;
 begin
   Result := True;
   fDir := GetTrashFilesDir();
@@ -599,40 +578,39 @@ begin
 
   if DirectoryExists(fDir) then
   begin
-    if FindFirst(fDir + '/*', faAnyFile, rec) = 0 then
+    try
+      entries := ListDirectory(fDir);
+    except
+      entries := nil;
+    end;
+    if entries <> nil then
     begin
       try
-        repeat
-          if (rec.Name <> '.') and (rec.Name <> '..') then
-            DeletePermanently(fDir + '/' + rec.Name);
-        until FindNext(rec) <> 0;
+        for i := 0 to entries.Count - 1 do
+          DeletePermanently(fDir + '/' + entries[i].Name);
       finally
-        FindClose(rec);
+        entries.Free();
       end;
     end;
   end;
 
   if DirectoryExists(iDir) then
   begin
-    if FindFirst(iDir + '/*', faAnyFile, rec) = 0 then
+    try
+      entries := ListDirectory(iDir);
+    except
+      entries := nil;
+    end;
+    if entries <> nil then
     begin
       try
-        repeat
-          if (rec.Name <> '.') and (rec.Name <> '..') then
-            DeletePermanently(iDir + '/' + rec.Name);
-        until FindNext(rec) <> 0;
+        for i := 0 to entries.Count - 1 do
+          DeletePermanently(iDir + '/' + entries[i].Name);
       finally
-        FindClose(rec);
+        entries.Free();
       end;
     end;
   end;
-end;
-
-function CleanPathSlashes(const APath: string): string;
-begin
-  Result := APath;
-  while (Length(Result) > 1) and (Result[Length(Result)] = '/') do
-    SetLength(Result, Length(Result) - 1);
 end;
 
 function IsTrashPath(const APath: string): Boolean;
@@ -641,21 +619,19 @@ var
 begin
   cleanP := CleanPathSlashes(APath);
   trashFiles := CleanPathSlashes(GetTrashFilesDir());
-  Result := (cleanP = trashFiles) or
-            (Copy(cleanP, 1, Length(trashFiles) + 1) = trashFiles + '/');
+  Result := (cleanP = trashFiles) or StartsStr(trashFiles + '/', cleanP);
 end;
 
 function DecodePercentUtf8(const S: string): string;
 var
-  i: Integer;
-  b: Byte;
+  i, b: Int32;
   hexStr: string;
 begin
   Result := '';
-  i := 1;
-  while i <= Length(S) do
+  i := 0;
+  while i < Length(S) do
   begin
-    if (S[i] = '%') and (i + 2 <= Length(S)) then
+    if (S[i] = Ord('%')) and (i + 2 < Length(S)) then
     begin
       hexStr := Copy(S, i + 1, 2);
       b := StrToIntDef('$' + hexStr, -1);
@@ -666,24 +642,26 @@ begin
         Continue;
       end;
     end;
-    Result := Result + S[i];
+    Result := Result + Chr(S[i]);
     Inc(i);
   end;
 end;
 
 function GetTrashInfoOriginalPath(const AInfoFile: string): string;
 var
-  sl: TStringList;
-  i: Integer;
-  line, rawPath: string;
+  sl: TList<string>;
+  i: Int32;
+  content, line, rawPath: string;
   inTrashInfo: Boolean;
 begin
   Result := '';
   if not FileExists(AInfoFile) then Exit;
 
-  sl := TStringList.Create();
+  content := FtReadTextFile(AInfoFile);
+  if content = '' then Exit;
+
+  sl := SplitLines(content);
   try
-    sl.LoadFromFile(AInfoFile);
     inTrashInfo := False;
     for i := 0 to sl.Count - 1 do
     begin
@@ -693,13 +671,13 @@ begin
         inTrashInfo := True;
         Continue;
       end;
-      if (Length(line) > 0) and (line[1] = '[') then
+      if (Length(line) > 0) and (line[0] = Ord('[')) then
         inTrashInfo := False;
-      if inTrashInfo and (Copy(line, 1, 5) = 'Path=') then
+      if inTrashInfo and StartsStr('Path=', line) then
       begin
-        rawPath := Copy(line, 6, Length(line) - 5);
+        rawPath := Copy(line, 5, Length(line) - 5);
         Result := DecodePercentUtf8(rawPath);
-        if (Result <> '') and (Result[1] <> '/') then
+        if (Result <> '') and (Result[0] <> Ord('/')) then
           Result := CleanPathSlashes(GetTrashDir()) + '/' + Result;
         Exit;
       end;
@@ -763,9 +741,9 @@ begin
   Result := True;
 end;
 
-function RestoreTrashItems(const APaths: array of string): Integer;
+function RestoreTrashItems(const APaths: array of string): Int32;
 var
-  i: Integer;
+  i: Int32;
   restored: string;
 begin
   Result := 0;
@@ -779,27 +757,27 @@ end;
 function AreSameFilesystem(const APathA, APathB: string): Boolean;
 var
   pA, pB, parent: string;
-  stA, stB: Stat;
+  stA, stB: TLinuxStatBuf;
 begin
   Result := False;
   pA := CleanPathSlashes(APathA);
   pB := CleanPathSlashes(APathB);
 
-  while (pA <> '') and (FpStat(pA, stA) <> 0) do
+  while (pA <> '') and (c_stat(PChar(pA), @stA[0]) <> 0) do
   begin
     parent := ExtractFileDir(pA);
     if parent = pA then Break;
     pA := parent;
   end;
-  while (pB <> '') and (FpStat(pB, stB) <> 0) do
+  while (pB <> '') and (c_stat(PChar(pB), @stB[0]) <> 0) do
   begin
     parent := ExtractFileDir(pB);
     if parent = pB then Break;
     pB := parent;
   end;
 
-  if (FpStat(pA, stA) = 0) and (FpStat(pB, stB) = 0) then
-    Result := (stA.st_dev = stB.st_dev);
+  if (c_stat(PChar(pA), @stA[0]) = 0) and (c_stat(PChar(pB), @stB[0]) = 0) then
+    Result := (PUInt64(@stA[0])^ = PUInt64(@stB[0])^);
 end;
 
 function CreateSymlink(const ATargetPath, ADestDir: string; out ALinkPath: string): Boolean;
@@ -819,7 +797,12 @@ begin
   if FileExists(ALinkPath) or DirectoryExists(ALinkPath) then
     ALinkPath := MakeUniqueDestination(cleanDest, linkName);
 
-  Result := (fpsymlink(PChar(cleanTarget), PChar(ALinkPath)) = 0);
+  try
+    IO.Files.CreateSymlink(cleanTarget, ALinkPath);
+    Result := True;
+  except
+    Result := False;
+  end;
 end;
 
 function CopyOrMoveItemSync(const ASrcPath, ADestDir: string; AMove: Boolean): Boolean;
@@ -832,7 +815,6 @@ begin
   if not DirectoryExists(cleanDest) then Exit;
   if not FileExists(cleanSrc) and not DirectoryExists(cleanSrc) then Exit;
 
-  // Guard moving a folder into itself or its own parent unchanged
   itemName := ExtractFileName(cleanSrc);
   if (cleanDest = CleanPathSlashes(ExtractFileDir(cleanSrc))) and AMove then
     Exit(False);
@@ -871,11 +853,11 @@ begin
   end;
 end;
 
-function PasteClipboard(const ADestDir: string): Integer;
+function PasteClipboard(const ADestDir: string): Int32;
 var
   paths: TStringArray;
   isCut: Boolean;
-  i: Integer;
+  i: Int32;
   src, fileName, targetDest: string;
 begin
   Result := 0;
@@ -963,7 +945,7 @@ var
   paths: TStringArray;
   isCut: Boolean;
   opType: string;
-  i: Integer;
+  i: Int32;
   srcArr: array of string;
 begin
   AJobId := '';
@@ -998,88 +980,51 @@ end;
 
 function RunShellCommand(const ACmd: string; out AOutput: string): Boolean;
 var
-  p: TProcess;
-  buf: array[0..4095] of AnsiChar;
-  bytesRead: Integer;
-  mem: TMemoryStream;
+  res: TProcessOutput;
 begin
   AOutput := '';
-  Result := False;
-  p := TProcess.Create(nil);
-  mem := TMemoryStream.Create();
   try
-    p.Executable := '/bin/sh';
-    p.Parameters.Add('-c');
-    p.Parameters.Add(ACmd);
-    p.Options := [poUsePipes, poStderrToOutPut];
-    p.ShowWindow := swoNone;
-    try
-      p.Execute();
-    except
-      Exit(False);
-    end;
-
-    while p.Running or (p.Output.NumBytesAvailable > 0) do
-    begin
-      if p.Output.NumBytesAvailable > 0 then
-      begin
-        bytesRead := p.Output.Read(buf[0], SizeOf(buf));
-        if bytesRead > 0 then
-          mem.Write(buf[0], bytesRead);
-      end
-      else
-        Sleep(5);
-    end;
-
-    p.WaitOnExit();
-    Result := (p.ExitStatus = 0);
-
-    if mem.Size > 0 then
-    begin
-      mem.Position := 0;
-      SetLength(AOutput, mem.Size);
-      mem.Read(AOutput[1], mem.Size);
-      AOutput := Trim(AOutput);
-    end;
-  finally
-    mem.Free();
-    p.Free();
+    res := RunProcess('/bin/sh', ['-c', ACmd], '');
+    AOutput := Trim(res.Output);
+    Result := (res.ExitCode = 0);
+  except
+    AOutput := '';
+    Result := False;
   end;
 end;
 
 function ExtractLsblkVal(const Line, Key: string): string;
 var
   kStr: string;
-  p, pStart, pEnd: Integer;
+  p, pStart, pEnd: Int32;
 begin
   Result := '';
   kStr := Key + '="';
   p := Pos(kStr, Line);
-  if p = 0 then Exit;
+  if p < 0 then Exit;
   pStart := p + Length(kStr);
   pEnd := pStart;
-  while (pEnd <= Length(Line)) and (Line[pEnd] <> '"') do
+  while (pEnd < Length(Line)) and (Line[pEnd] <> Ord('"')) do
   begin
-    if (Line[pEnd] = '\') and (pEnd < Length(Line)) then
+    if (Line[pEnd] = Ord('\')) and (pEnd + 1 < Length(Line)) then
       Inc(pEnd);
     Inc(pEnd);
   end;
   Result := Copy(Line, pStart, pEnd - pStart);
-  Result := StringReplace(Result, '\x20', ' ', [rfReplaceAll]);
-  Result := StringReplace(Result, '\"', '"', [rfReplaceAll]);
-  Result := StringReplace(Result, '\\', '\', [rfReplaceAll]);
+  Result := ReplaceAll(Result, '\x20', ' ');
+  Result := ReplaceAll(Result, '\"', '"');
+  Result := ReplaceAll(Result, '\\', '\');
 end;
 
 function GetStorageDevices(): TStorageDeviceArray;
 var
   devList: TStorageDeviceArray;
-  outputStr, line, lType, lName, lPath, lFsType, lSize, lMount, lLabel, lRm, lModel: string;
+  outputStr, mountsStr, line, lType, lName, lPath, lFsType, lSize, lMount, lLabel, lRm, lModel: string;
   curDiskModel, curDiskName: string;
   curDiskRm: Boolean;
-  lines: TStringList;
-  i, count: Integer;
-  tf: TextFile;
-  spacePos: Integer;
+  lines: TList<string>;
+  i, count: Int32;
+  spacePos: Int32;
   dev, sub, mnt: string;
 
   procedure AppendDevice(const AName, ADevPath, AMountPoint, ALabel, AFsType, ASize, AModel: string; AIsRemovable: Boolean);
@@ -1098,7 +1043,7 @@ var
 
   function AlreadyHasPath(const APath: string): Boolean;
   var
-    k: Integer;
+    k: Int32;
   begin
     Result := False;
     for k := 0 to count - 1 do
@@ -1111,10 +1056,10 @@ var
 
   function DecodeMountEscape(const S: string): string;
   begin
-    Result := StringReplace(S, '\040', ' ', [rfReplaceAll]);
-    Result := StringReplace(Result, '\011', #9, [rfReplaceAll]);
-    Result := StringReplace(Result, '\012', #10, [rfReplaceAll]);
-    Result := StringReplace(Result, '\134', '\', [rfReplaceAll]);
+    Result := ReplaceAll(S, '\040', ' ');
+    Result := ReplaceAll(Result, '\011', #9);
+    Result := ReplaceAll(Result, '\012', #10);
+    Result := ReplaceAll(Result, '\134', '\');
   end;
 
 begin
@@ -1126,9 +1071,8 @@ begin
 
   if RunShellCommand('lsblk -P -o NAME,PATH,TYPE,FSTYPE,SIZE,MOUNTPOINT,LABEL,RM,MODEL 2>/dev/null', outputStr) and (outputStr <> '') then
   begin
-    lines := TStringList.Create();
+    lines := SplitLines(outputStr);
     try
-      lines.Text := outputStr;
       for i := 0 to lines.Count - 1 do
       begin
         line := Trim(lines[i]);
@@ -1150,19 +1094,16 @@ begin
           curDiskModel := lModel;
           curDiskRm := (lRm = '1');
 
-          // Check if whole disk contains a filesystem (e.g. unpartitioned USB flash drive)
           if (lFsType <> '') and (lFsType <> 'swap') and (lMount <> '/') and (lMount <> '/boot') and (lMount <> '/boot/efi') then
-          begin
             AppendDevice(lName, lPath, lMount, lLabel, lFsType, lSize, curDiskModel, curDiskRm);
-          end;
         end
         else if lType = 'part' then
         begin
           if (lFsType = '') or (lFsType = 'swap') then Continue;
           if lMount = '/' then Continue;
           if (lMount = '/boot') or (lMount = '/boot/efi') then Continue;
-          if (lFsType = 'vfat') and (Pos('EFI', UpperCase(lLabel)) > 0) then Continue;
-          if (lLabel = 'VTOYEFI') then Continue;
+          if (lFsType = 'vfat') and (Pos('EFI', UpperCase(lLabel)) >= 0) then Continue;
+          if lLabel = 'VTOYEFI' then Continue;
 
           AppendDevice(lName, lPath, lMount, lLabel, lFsType, lSize, curDiskModel, curDiskRm);
         end;
@@ -1175,38 +1116,36 @@ begin
   // Supplementary / fallback: scan /proc/mounts for mountpoints under /media, /run/media, /mnt
   if FileExists('/proc/mounts') then
   begin
-    AssignFile(tf, '/proc/mounts');
-    {$I-}
-    Reset(tf);
-    {$I+}
-    if IOResult = 0 then
+    mountsStr := FtReadTextFile('/proc/mounts');
+    if mountsStr <> '' then
     begin
-      while not Eof(tf) do
-      begin
-        ReadLn(tf, line);
-        line := Trim(line);
-        if line = '' then Continue;
-        spacePos := Pos(' ', line);
-        if spacePos = 0 then Continue;
-        dev := Copy(line, 1, spacePos - 1);
-        sub := Trim(Copy(line, spacePos + 1, MaxInt));
-        spacePos := Pos(' ', sub);
-        if spacePos = 0 then Continue;
-        mnt := DecodeMountEscape(Copy(sub, 1, spacePos - 1));
-
-        if (Pos('/media/', mnt) = 1) or
-           (Pos('/run/media/', mnt) = 1) or
-           (Pos('/mnt/', mnt) = 1) then
+      lines := SplitLines(mountsStr);
+      try
+        for i := 0 to lines.Count - 1 do
         begin
-          if not AlreadyHasPath(mnt) and not AlreadyHasPath(dev) and DirectoryExists(mnt) then
+          line := Trim(lines[i]);
+          if line = '' then Continue;
+          spacePos := Pos(' ', line);
+          if spacePos < 0 then Continue;
+          dev := Copy(line, 0, spacePos);
+          sub := Trim(Copy(line, spacePos + 1, Length(line) - spacePos - 1));
+          spacePos := Pos(' ', sub);
+          if spacePos < 0 then Continue;
+          mnt := DecodeMountEscape(Copy(sub, 0, spacePos));
+
+          if StartsStr('/media/', mnt) or StartsStr('/run/media/', mnt) or StartsStr('/mnt/', mnt) then
           begin
-            lLabel := ExtractFileName(mnt);
-            if lLabel = '' then lLabel := mnt;
-            AppendDevice(ExtractFileName(dev), dev, mnt, lLabel, '', '', '', True);
+            if not AlreadyHasPath(mnt) and not AlreadyHasPath(dev) and DirectoryExists(mnt) then
+            begin
+              lLabel := ExtractFileName(mnt);
+              if lLabel = '' then lLabel := mnt;
+              AppendDevice(ExtractFileName(dev), dev, mnt, lLabel, '', '', '', True);
+            end;
           end;
         end;
+      finally
+        lines.Free();
       end;
-      CloseFile(tf);
     end;
   end;
 
@@ -1216,43 +1155,45 @@ end;
 function MountBlockDevice(const ADevPath: string; out AMountPath: string): Boolean;
 var
   outputStr: string;
-  atPos: Integer;
+  atPos: Int32;
 begin
   Result := False;
   AMountPath := '';
-  if Pos('/dev/', ADevPath) <> 1 then Exit;
+  if not StartsStr('/dev/', ADevPath) then Exit;
 
   if not RunShellCommand('udisksctl mount -b "' + ADevPath + '" 2>&1', outputStr) then
   begin
     atPos := Pos('already mounted at', outputStr);
-    if atPos > 0 then
-      outputStr := Copy(outputStr, atPos + Length('already mounted at'), MaxInt)
+    if atPos >= 0 then
+      outputStr := Copy(outputStr, atPos + Length('already mounted at'), Length(outputStr) - atPos - Length('already mounted at'))
     else
       Exit(False);
   end;
 
   atPos := Pos('already mounted at', outputStr);
-  if atPos > 0 then
-    AMountPath := Trim(Copy(outputStr, atPos + Length('already mounted at'), MaxInt))
+  if atPos >= 0 then
+    AMountPath := Trim(Copy(outputStr, atPos + Length('already mounted at'), Length(outputStr) - atPos - Length('already mounted at')))
   else
   begin
     atPos := Pos(' at ', outputStr);
-    if atPos > 0 then
-      AMountPath := Trim(Copy(outputStr, atPos + 4, MaxInt))
+    if atPos >= 0 then
+      AMountPath := Trim(Copy(outputStr, atPos + 4, Length(outputStr) - atPos - 4))
     else
       Exit(False);
   end;
 
-  if (Length(AMountPath) > 0) and (AMountPath[Length(AMountPath)] = '.') then
-    Delete(AMountPath, Length(AMountPath), 1);
-  if (Length(AMountPath) >= 2) and ((AMountPath[1] = '`') or (AMountPath[1] = '''') or (AMountPath[1] = '"')) then
+  if (Length(AMountPath) > 0) and (AMountPath[Length(AMountPath) - 1] = Ord('.')) then
+    Delete(AMountPath, Length(AMountPath) - 1, 1);
+  if (Length(AMountPath) >= 2) and
+     ((AMountPath[0] = Ord('`')) or (AMountPath[0] = Ord('''')) or (AMountPath[0] = Ord('"'))) then
   begin
-    Delete(AMountPath, 1, 1);
-    if (Length(AMountPath) > 0) and ((AMountPath[Length(AMountPath)] = '''') or (AMountPath[Length(AMountPath)] = '`') or (AMountPath[Length(AMountPath)] = '"')) then
-      Delete(AMountPath, Length(AMountPath), 1);
+    Delete(AMountPath, 0, 1);
+    if (Length(AMountPath) > 0) and
+       ((AMountPath[Length(AMountPath) - 1] = Ord('''')) or (AMountPath[Length(AMountPath) - 1] = Ord('"'))) then
+      Delete(AMountPath, Length(AMountPath) - 1, 1);
   end;
 
-  Result := DirectoryExists(AMountPath);
+  Result := (AMountPath <> '') and DirectoryExists(AMountPath);
 end;
 
 end.

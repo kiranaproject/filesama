@@ -3,8 +3,6 @@
 
 unit FileSama.Styles;
 
-{$mode objfpc}{$H+}
-
 interface
 
 procedure ApplyFileSamaStyles();

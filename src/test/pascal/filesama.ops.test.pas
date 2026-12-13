@@ -3,12 +3,10 @@
 
 unit FileSama.Ops.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing, Floria.Toolkit.Types,
   FileSama.Ops;
 
 type
@@ -33,13 +31,8 @@ type
 implementation
 
 procedure TOpsTest.CreateDummyFile(const APath, AContent: string);
-var
-  f: TextFile;
 begin
-  AssignFile(f, APath);
-  Rewrite(f);
-  Write(f, AContent);
-  CloseFile(f);
+  WriteFile(APath, AContent);
 end;
 
 procedure TOpsTest.SetUp();
@@ -102,7 +95,7 @@ end;
 procedure TOpsTest.TestCopyPasteAndCollision();
 var
   srcDir, dstDir, srcFile: string;
-  pastedCount: Integer;
+  pastedCount: Int32;
 begin
   srcDir := FTestRoot + '/src';
   dstDir := FTestRoot + '/dst';
@@ -155,9 +148,9 @@ begin
   infoList := TStringList.Create();
   try
     infoList.LoadFromFile(expectedInfo);
-    AssertTrue('Metadata has [Trash Info] header', Pos('[Trash Info]', infoList.Text) > 0);
-    AssertTrue('Metadata specifies Path', Pos('Path=' + targetFile, infoList.Text) > 0);
-    AssertTrue('Metadata specifies DeletionDate', Pos('DeletionDate=', infoList.Text) > 0);
+    AssertTrue('Metadata has [Trash Info] header', Pos('[Trash Info]', infoList.Text) >= 0);
+    AssertTrue('Metadata specifies Path', Pos('Path=' + targetFile, infoList.Text) >= 0);
+    AssertTrue('Metadata specifies DeletionDate', Pos('DeletionDate=', infoList.Text) >= 0);
   finally
     infoList.Free();
     // Clean up trashed test item

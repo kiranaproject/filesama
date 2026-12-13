@@ -3,12 +3,10 @@
 
 unit FileSama.Watch;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, BaseUnix, ctypes;
+  Classes, SysUtils, Floria.DynLib, Floria.Toolkit.Types;
 
 type
   TWatchPathArray = array of string;
@@ -16,10 +14,10 @@ type
   TWatchEntry = record
     Path           : string;
     Wd             : cint;
-    RefCount       : Integer;
+    RefCount       : Int32;
     PendingRefresh : Boolean;
-    FirstEventTick : QWord;
-    LastEventTick  : QWord;
+    FirstEventTick : UInt64;
+    LastEventTick  : UInt64;
   end;
 
   { TDirectoryWatcher — non-blocking refcounted inotify directory watcher }
@@ -29,9 +27,9 @@ type
     FEntries   : array of TWatchEntry;
 
     function  NormalizePath(const APath: string): string;
-    function  FindEntryByPath(const APath: string): Integer;
-    function  FindEntryByWd(AWd: cint): Integer;
-    procedure DrainEvents(ANowMs: QWord);
+    function  FindEntryByPath(const APath: string): Int32;
+    function  FindEntryByWd(AWd: cint): Int32;
+    procedure DrainEvents(ANowMs: UInt64);
   public
     constructor Create();
     destructor Destroy(); override;
@@ -40,10 +38,10 @@ type
     procedure RemoveWatch(const APath: string);
     procedure Clear();
 
-    function  Poll(ADebounceMs: QWord = 150): TWatchPathArray;
+    function  Poll(ADebounceMs: UInt64 = 150): TWatchPathArray;
     function  HasPendingForPath(const APath: string): Boolean;
-    function  ActiveWatchCount(): Integer;
-    function  GetRefCount(const APath: string): Integer;
+    function  ActiveWatchCount(): Int32;
+    function  GetRefCount(const APath: string): Int32;
 
     property InotifyFd: cint read FInotifyFd;
   end;
@@ -79,9 +77,11 @@ type
   end;
   PInotifyEvent = ^TInotifyEvent;
 
-function inotify_init1(flags: cint): cint; cdecl; external 'c' name 'inotify_init1';
-function inotify_add_watch(fd: cint; pathname: PChar; mask: cuint32): cint; cdecl; external 'c' name 'inotify_add_watch';
-function inotify_rm_watch(fd: cint; wd: cint): cint; cdecl; external 'c' name 'inotify_rm_watch';
+function inotify_init1(flags: cint): cint; external 'c' name 'inotify_init1';
+function inotify_add_watch(fd: cint; pathname: PChar; mask: cuint32): cint; external 'c' name 'inotify_add_watch';
+function inotify_rm_watch(fd: cint; wd: cint): cint; external 'c' name 'inotify_rm_watch';
+function c_read(fd: cint; buf: Pointer; count: csize_t): cssize_t; external 'c' name 'read';
+function c_close(fd: cint): cint; external 'c' name 'close';
 
 constructor TDirectoryWatcher.Create();
 begin
@@ -95,7 +95,7 @@ begin
   Clear();
   if FInotifyFd >= 0 then
   begin
-    fpClose(FInotifyFd);
+    c_close(FInotifyFd);
     FInotifyFd := -1;
   end;
   inherited Destroy();
@@ -104,14 +104,14 @@ end;
 function TDirectoryWatcher.NormalizePath(const APath: string): string;
 begin
   Result := APath;
-  while (Length(Result) > 1) and (Result[Length(Result)] = '/') do
+  while (Length(Result) > 1) and (Result[Length(Result) - 1] = Ord('/')) do
     SetLength(Result, Length(Result) - 1);
 end;
 
-function TDirectoryWatcher.FindEntryByPath(const APath: string): Integer;
+function TDirectoryWatcher.FindEntryByPath(const APath: string): Int32;
 var
   norm: string;
-  i: Integer;
+  i: Int32;
 begin
   norm := NormalizePath(APath);
   for i := 0 to High(FEntries) do
@@ -122,9 +122,9 @@ begin
   Result := -1;
 end;
 
-function TDirectoryWatcher.FindEntryByWd(AWd: cint): Integer;
+function TDirectoryWatcher.FindEntryByWd(AWd: cint): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to High(FEntries) do
   begin
@@ -137,7 +137,7 @@ end;
 procedure TDirectoryWatcher.AddWatch(const APath: string);
 var
   norm: string;
-  idx: Integer;
+  idx: Int32;
   wd: cint;
 begin
   if FInotifyFd < 0 then Exit;
@@ -166,7 +166,7 @@ end;
 
 procedure TDirectoryWatcher.RemoveWatch(const APath: string);
 var
-  idx, lastIdx: Integer;
+  idx, lastIdx: Int32;
 begin
   idx := FindEntryByPath(APath);
   if idx < 0 then Exit;
@@ -185,7 +185,7 @@ end;
 
 procedure TDirectoryWatcher.Clear();
 var
-  i: Integer;
+  i: Int32;
 begin
   if FInotifyFd >= 0 then
   begin
@@ -198,18 +198,18 @@ begin
   SetLength(FEntries, 0);
 end;
 
-procedure TDirectoryWatcher.DrainEvents(ANowMs: QWord);
+procedure TDirectoryWatcher.DrainEvents(ANowMs: UInt64);
 var
   buf: array[0..8191] of Byte;
-  nRead, offset: PtrInt;
+  nRead, offset: Int64;
   ev: PInotifyEvent;
-  idx, j: Integer;
+  idx, j: Int32;
 begin
   if FInotifyFd < 0 then Exit;
 
   while True do
   begin
-    nRead := fpRead(FInotifyFd, buf[0], SizeOf(buf));
+    nRead := c_read(FInotifyFd, @buf[0], SizeOf(buf));
     if nRead <= 0 then Break;
 
     offset := 0;
@@ -239,15 +239,15 @@ begin
         end;
       end;
 
-      Inc(offset, SizeOf(TInotifyEvent) + PtrInt(ev^.len));
+      Inc(offset, SizeOf(TInotifyEvent) + Int64(ev^.len));
     end;
   end;
 end;
 
-function TDirectoryWatcher.Poll(ADebounceMs: QWord): TWatchPathArray;
+function TDirectoryWatcher.Poll(ADebounceMs: UInt64): TWatchPathArray;
 var
-  nowMs: QWord;
-  i, outLen: Integer;
+  nowMs: UInt64;
+  i, outLen: Int32;
 begin
   SetLength(Result, 0);
   if FInotifyFd < 0 then Exit;
@@ -276,21 +276,21 @@ end;
 
 function TDirectoryWatcher.HasPendingForPath(const APath: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   DrainEvents(GetTickCount64());
   idx := FindEntryByPath(APath);
   Result := (idx >= 0) and FEntries[idx].PendingRefresh;
 end;
 
-function TDirectoryWatcher.ActiveWatchCount(): Integer;
+function TDirectoryWatcher.ActiveWatchCount(): Int32;
 begin
   Result := Length(FEntries);
 end;
 
-function TDirectoryWatcher.GetRefCount(const APath: string): Integer;
+function TDirectoryWatcher.GetRefCount(const APath: string): Int32;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindEntryByPath(APath);
   if idx >= 0 then
